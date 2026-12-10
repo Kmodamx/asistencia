@@ -50,6 +50,11 @@ h1{font-size:22px;margin:0} h2{font-size:17px;margin:0 0 10px}
 .seg{display:flex;gap:6px} .seg button{flex:1;padding:10px 4px;border-radius:10px;background:#EFEDE7;font-weight:800;font-size:13px}
 .seg button.on{background:var(--tx);color:#fff}
 .sheet{max-height:92vh;overflow:auto}
+.av{width:46px;height:46px;border-radius:23px;flex:none;object-fit:cover;background:#EAE8E2;color:var(--mu);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;border:0;padding:0;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.pfoto{width:100%;aspect-ratio:3/4;max-height:52vh;border-radius:16px;background:#EAE8E2;object-fit:cover;display:block}
+.tira{display:flex;gap:8px;overflow-x:auto;margin-top:8px} .tira button{flex:none;width:58px;height:58px;border-radius:12px;padding:0;overflow:hidden;border:2px solid transparent;background:#EAE8E2}
+.tira button.on{border-color:var(--ac)} .tira img{width:100%;height:100%;object-fit:cover}
 .hide{display:none!important}
 .center{text-align:center}
 .spin{width:34px;height:34px;border:4px solid #E4E2DC;border-top-color:var(--ac);border-radius:50%;animation:g 1s linear infinite;margin:40px auto 12px}
@@ -445,8 +450,11 @@ function reducir(file, max) {
 
 /* ───────── admin ───────── */
 function admin(r) {
-  S.a = { d: r.datos, tab: Q.get('tab') || 'hoy', suc: (r.datos.sucursales[0] || {}).id, yo: r.yo };
+  var sq = Q.get('suc'), suc0 = r.datos.sucursales.filter(function (x) { return x.id === sq; })[0] || r.datos.sucursales[0] || {};
+  S.a = { d: r.datos, tab: Q.get('tab') || 'hoy', suc: suc0.id, yo: r.yo };
   aPinta();
+  var cq = Q.get('col');
+  if (cq && S.a.tab === 'hoy' && r.datos.colaboradores.some(function (c) { return c.id === cq; })) aPersona(cq);
 }
 function aRec(r) { if (r.ok && r.datos) { S.a.d = r.datos; aPinta(); } else if (!r.ok) alerta(r.error); return r; }
 function alerta(t) { try { TG.showAlert(t); } catch (e) { alert(t); } }
@@ -465,6 +473,7 @@ function aPinta() {
   h += ({ hoy: aHoy, hor: aHor, per: aPer, sol: aSol, extra: aExtra, suc: aSucV })[t]();
   h += '<p class="xs mu center"><a href="#" onclick="TG.openLink(\'' + esc(d.hoja) + '\');return false" style="color:inherit">Abrir hoja de Google</a></p></div>';
   pinta(h);
+  if (t === 'hoy') aCargarFotos();
 }
 
 function sucSel() { return S.a.d.sucursales.filter(function (s) { return s.id === S.a.suc; })[0] || {}; }
@@ -481,13 +490,59 @@ function aHoy() {
     else if (u.tipo === 'Salida') est = '<span class="pill p-mu">Salió</span>';
     else if (u.tipo === 'Salida a comer') est = '<span class="pill p-warn">Comiendo</span>';
     else est = '<span class="pill p-ok">Trabajando</span>';
-    return '<div style="display:block"><div class="row"><div><b>' + esc(c.nombre) + '</b><div class="xs mu">' + esc(c.hTxt) + '</div></div><span class="sp"></span>' + est + '</div>' +
+    var fotos = c.hoy.filter(function (x) { return x.fotoId; });
+    var fid = fotos.length ? fotos[fotos.length - 1].fotoId : '';
+    var ini = c.nombre.split(' ').map(function (w) { return w.charAt(0); }).slice(0, 2).join('').toUpperCase();
+    var av = '<button class="av" onclick="aPersona(\'' + c.id + '\')">' + (fid ? '<img data-foto="' + fid + '" alt="">' : esc(ini)) + '</button>';
+    return '<div style="display:block"><div class="row">' + av + '<div class="sp" onclick="aPersona(\'' + c.id + '\')" style="cursor:pointer"><b>' + esc(c.nombre) + '</b><div class="xs mu">' + esc(c.hTxt) + '</div></div>' + est + '</div>' +
       (c.hoy.length ? '<div class="tl">' + c.hoy.map(function (x) { return '<span>' + esc(x.tipo) + ' <b>' + esc(x.hora) + '</b>' + (x.retardo ? ' ⏰' + esc(x.retardo) : '') + (x.via === 'kiosko' ? ' 🖥️' : '') + '</span>'; }).join('') + '</div>' : '') + '</div>';
   }).join('');
   return '<div class="card"><div class="row"><b>Kiosko</b><span class="sp"></span>' + kio + '</div>' +
     '<div class="xs mu" style="margin-top:6px">Tolerancia ' + esc(s.tolerancia) + ' min · horarios en la pestaña «Horarios»</div></div>' +
     '<div class="card"><h2>Colaboradores</h2>' + (cols.length ? '<div class="lst">' + filas + '</div>' : '<p class="mu sm">Aún no hay colaboradores. Agrégalos en «Personal».</p>') + '</div>';
 }
+S.fotos = {};
+function aPonerFotos() {
+  Array.prototype.forEach.call(document.querySelectorAll('img[data-foto]'), function (im) {
+    var v = S.fotos[im.getAttribute('data-foto')]; if (v && im.src !== v) im.src = v;
+  });
+}
+function aCargarFotos() {
+  var falta = [];
+  Array.prototype.forEach.call(document.querySelectorAll('img[data-foto]'), function (im) { var id = im.getAttribute('data-foto'); if (!S.fotos[id] && falta.indexOf(id) < 0) falta.push(id); });
+  aPonerFotos();
+  if (!falta.length || S.cargandoFotos) return;
+  S.cargandoFotos = true;
+  api('adm_fotos', { ids: falta }, 45000).then(function (r) {
+    S.cargandoFotos = false;
+    if (r.ok) { falta.forEach(function (id) { S.fotos[id] = (r.fotos || {})[id] || S.fotos[id] || ''; }); aPonerFotos(); }
+  });
+}
+function aPersona(id) {
+  var c = S.a.d.colaboradores.filter(function (x) { return x.id === id; })[0]; if (!c) return;
+  var fotos = c.hoy.filter(function (x) { return x.fotoId; });
+  var sel = fotos.length ? fotos[fotos.length - 1].fotoId : '';
+  var regs = c.hoy.length ? c.hoy.map(function (x) {
+    return '<div><b style="min-width:130px">' + esc(x.tipo) + '</b><span class="sp xs mu">' + (x.via === 'kiosko' ? '🖥️ Kiosko (NIP + foto)' : '📱 Celular · a ' + esc(x.d) + ' m') + (x.nota ? ' · ' + esc(x.nota) : '') + '</span>' +
+      '<span class="b">' + esc(x.hora) + '</span>' + (x.retardo ? ' <span class="pill p-warn">+' + esc(x.retardo) + '</span>' : '') + '</div>';
+  }).join('') : '<p class="mu sm">Sin registros hoy.</p>';
+  var m = document.createElement('div'); m.className = 'modal'; m.id = 'pMod';
+  m.onclick = function (e) { if (e.target === m) m.remove(); };
+  m.innerHTML = '<div class="sheet"><div class="row"><div class="sp"><b style="font-size:19px">' + esc(c.nombre) + '</b><div class="sm mu">' + esc(nomSuc(c.sucursal)) + ' · ' + esc(S.a.d.fecha) + '</div></div><button class="btn sec sm" onclick="$(\'pMod\').remove()">Cerrar</button></div>' +
+    (sel ? '<img class="pfoto" id="pBig" data-foto="' + sel + '" alt="" style="margin-top:12px">' +
+      (fotos.length > 1 ? '<div class="tira">' + fotos.map(function (x) { return '<button class="' + (x.fotoId === sel ? 'on' : '') + '" onclick="aVerFoto(this,\'' + x.fotoId + '\')"><img data-foto="' + x.fotoId + '" alt=""></button>'; }).join('') + '</div>' : '')
+      : '<div class="msg warn" style="margin-top:12px">Hoy no hay fotos: registró con su celular (cuenta de Telegram + QR + ubicación).</div>') +
+    '<div class="card" style="margin:12px 0 0;padding:12px"><div class="sm mu">Turno de hoy</div><div class="b">' + esc(c.hTxt) + '</div></div>' +
+    '<div class="card" style="margin:12px 0 0;padding:12px"><h2 style="margin-bottom:4px">Registros de hoy</h2><div class="lst sm">' + regs + '</div></div>' +
+    '<p class="xs mu" style="margin:10px 0 0">Telegram: ' + (c.tg ? esc(c.tg) : 'sin vincular (solo kiosko)') + '</p></div>';
+  document.body.appendChild(m);
+  aCargarFotos();
+}
+function aVerFoto(b, id) {
+  Array.prototype.forEach.call(document.querySelectorAll('.tira button'), function (x) { x.className = ''; });
+  b.className = 'on'; var big = $('pBig'); big.setAttribute('data-foto', id); big.src = S.fotos[id] || ''; aCargarFotos();
+}
+
 function toMin(h) { var m = /^(\d{1,2}):(\d{2})/.exec(h || ''); return m ? m[1] * 60 + Number(m[2]) : 0; }
 
 function aPer() {
