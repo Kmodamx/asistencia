@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>KModa Asistencia</title>
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -55,6 +57,7 @@ h1{font-size:22px;margin:0} h2{font-size:17px;margin:0 0 10px}
 .pfoto{width:100%;aspect-ratio:3/4;max-height:52vh;border-radius:16px;background:#EAE8E2;object-fit:cover;display:block}
 .tira{display:flex;gap:8px;overflow-x:auto;margin-top:8px} .tira button{flex:none;width:58px;height:58px;border-radius:12px;padding:0;overflow:hidden;border:2px solid transparent;background:#EAE8E2}
 .tira button.on{border-color:var(--ac)} .tira img{width:100%;height:100%;object-fit:cover}
+.upd{position:fixed;top:calc(var(--tg-content-safe-area-inset-top, 0px) + 8px);left:50%;transform:translateX(-50%);background:#17171A;color:#fff;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;z-index:20;opacity:.9}
 .hide{display:none!important}
 .center{text-align:center}
 .spin{width:34px;height:34px;border:4px solid #E4E2DC;border-top-color:var(--ac);border-radius:50%;animation:g 1s linear infinite;margin:40px auto 12px}
@@ -183,14 +186,66 @@ function iniciar() {
   if (!API) return fallo('Falta la dirección del servidor. Ábrela desde el botón «Registrar» del bot.');
   TG.ready(); TG.expand();
   try { TG.setHeaderColor('#F5F4F0'); TG.setBackgroundColor('#F5F4F0'); } catch (e) {}
+  // 1) mostrar al instante lo último guardado en este celular
+  var uid = (TG.initDataUnsafe && TG.initDataUnsafe.user && TG.initDataUnsafe.user.id) || 'x';
+  var KEY = 'ka_ini_' + uid, previo = null;
+  try { previo = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  if (previo && (previo.rol === 'admin' || previo.rol === 'col')) {
+    S.desdeCache = true;
+    if (previo.rol === 'admin') admin(previo); else colab(previo);
+    actualizando(true);
+  }
+  document.addEventListener('pointerdown', function () { S.toque = true; }, true);
+  // 2) traer lo fresco
   api('inicio').then(function (r) {
-    if (!r.ok) return fallo(r.error);
+    actualizando(false);
+    if (!r.ok) {
+      if (S.desdeCache && r.red) { aviso('Sin conexión · mostrando lo último guardado'); return; }
+      return fallo(r.error);
+    }
     S.r = r;
-    if (r.rol === 'admin') return admin(r);
+    try { if (r.rol === 'admin' || r.rol === 'col') localStorage.setItem(KEY, JSON.stringify(r)); else localStorage.removeItem(KEY); } catch (e) {}
+    var mismoRol = S.desdeCache && previo && previo.rol === r.rol;
+    S.desdeCache = false;
+    if (r.rol === 'admin') {
+      if (mismoRol && S.toque) { S.a.d = r.datos; if (!ocupado()) aPinta(); }
+      else admin(r);
+      precargarHorarios();
+      return;
+    }
+    if (r.rol === 'col') {
+      if (mismoRol && S.toque && ($('bReg') && $('bReg').disabled)) return;   // registrando: se refresca al terminar
+      return colab(r);
+    }
     if (r.rol === 'kiosko') return kiosko(r);
-    if (r.rol === 'col') return colab(r);
     nuevo(r);
   });
+}
+function ocupado() {
+  if ($('hMod') || $('pMod')) return true;
+  var a = document.activeElement;
+  return !!(a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA'));
+}
+function actualizando(si) {
+  var e = $('upd');
+  if (si && !e) { e = document.createElement('div'); e.id = 'upd'; e.className = 'upd'; e.textContent = 'Actualizando…'; document.body.appendChild(e); }
+  if (!si && e) e.remove();
+}
+function aviso(t) {
+  var e = document.createElement('div'); e.className = 'upd'; e.textContent = t; document.body.appendChild(e);
+  setTimeout(function () { e.remove(); }, 4000);
+}
+function precargarHorarios() {
+  var ids = S.a.d.sucursales.map(function (x) { return x.id; });
+  var sig = function (i) {
+    if (i >= ids.length) return;
+    if (S.a.hs[ids[i]]) return sig(i + 1);
+    api('adm_horarios', { suc: ids[i], modo: 'semana' }).then(function (r) {
+      if (r.ok) { S.a.hs[r.h.suc] = r.h; if (S.a.tab === 'hor' && S.a.suc === r.h.suc && (!S.a.h || S.a.h.suc !== r.h.suc)) { S.a.h = r.h; if (!ocupado()) aPinta(); } }
+      sig(i + 1);
+    });
+  };
+  sig(0);
 }
 
 function nuevo(r) {
@@ -451,7 +506,7 @@ function reducir(file, max) {
 /* ───────── admin ───────── */
 function admin(r) {
   var sq = Q.get('suc'), suc0 = r.datos.sucursales.filter(function (x) { return x.id === sq; })[0] || r.datos.sucursales[0] || {};
-  S.a = { d: r.datos, tab: Q.get('tab') || 'hoy', suc: suc0.id, yo: r.yo };
+  S.a = { d: r.datos, tab: Q.get('tab') || 'hoy', suc: suc0.id, yo: r.yo, hs: (S.a && S.a.hs) || {} };
   aPinta();
   var cq = Q.get('col');
   if (cq && S.a.tab === 'hoy' && r.datos.colaboradores.some(function (c) { return c.id === cq; })) aPersona(cq);
@@ -461,7 +516,7 @@ function alerta(t) { try { TG.showAlert(t); } catch (e) { alert(t); } }
 function confirma(t) { return new Promise(function (ok) { try { TG.showConfirm(t, ok); } catch (e) { ok(confirm(t)); } }); }
 function aTab(t) { S.a.tab = t; aPinta(); }
 function aSuc(s) { S.a.suc = s; S.a.tEd = null; aPinta(); }
-function aRecargar() { S.a.h = null; api('adm_datos').then(aRec); }
+function aRecargar() { S.a.h = null; S.a.hs = {}; api('adm_datos').then(function (r) { aRec(r); if (r.ok) precargarHorarios(); }); }
 
 function aPinta() {
   var d = S.a.d, t = S.a.tab;
@@ -526,6 +581,7 @@ function aPersona(id) {
     return '<div><b style="min-width:130px">' + esc(x.tipo) + '</b><span class="sp xs mu">' + (x.via === 'kiosko' ? '🖥️ Kiosko (NIP + foto)' : '📱 Celular · a ' + esc(x.d) + ' m') + (x.nota ? ' · ' + esc(x.nota) : '') + '</span>' +
       '<span class="b">' + esc(x.hora) + '</span>' + (x.retardo ? ' <span class="pill p-warn">+' + esc(x.retardo) + '</span>' : '') + '</div>';
   }).join('') : '<p class="mu sm">Sin registros hoy.</p>';
+  var viejo = $('pMod'); if (viejo) viejo.remove();
   var m = document.createElement('div'); m.className = 'modal'; m.id = 'pMod';
   m.onclick = function (e) { if (e.target === m) m.remove(); };
   m.innerHTML = '<div class="sheet"><div class="row"><div class="sp"><b style="font-size:19px">' + esc(c.nombre) + '</b><div class="sm mu">' + esc(nomSuc(c.sucursal)) + ' · ' + esc(S.a.d.fecha) + '</div></div><button class="btn sec sm" onclick="$(\'pMod\').remove()">Cerrar</button></div>' +
@@ -664,7 +720,10 @@ function colorCelda(c) {
 }
 function aHor() {
   var h = S.a.h;
-  if (!h || h.suc !== S.a.suc) { aCargarHor(); return '<div class="card center mu">Cargando horarios…</div>'; }
+  if (!h || h.suc !== S.a.suc) {
+    if (S.a.hs[S.a.suc]) { h = S.a.h = S.a.hs[S.a.suc]; aCargarHor(h.lunes, h.modo); }   // muestra lo guardado y refresca
+    else { aCargarHor(); return '<div class="card center mu">Cargando horarios…</div>'; }
+  }
   var lunesTxt = h.dias[0].et + ' – ' + h.dias[6].et;
   var out = '<div class="seg" style="margin-bottom:10px"><button class="' + (h.modo === 'semana' ? 'on' : '') + '" onclick="aHorModo(\'semana\')">Semana</button><button class="' + (h.modo === 'fija' ? 'on' : '') + '" onclick="aHorModo(\'fija\')">Semana fija</button></div>';
   if (h.modo === 'semana') out += '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" onclick="aHorMover(-7)">‹</button><b class="sp center">' + esc(lunesTxt) + '</b><button class="btn sec sm" onclick="aHorMover(7)">›</button></div>';
@@ -680,7 +739,7 @@ function aHor() {
       }).join('') + '</div>';
     });
   }
-  out += '<div class="ley">' + h.turnos.map(function (t) { var k = PAL[t.color % PAL.length]; return '<span><i style="background:' + k[0] + '"></i>' + esc(t.letra) + ' ' + esc(t.nombre) + (t.general ? ' (general)' : '') + '</span>'; }).join('') +
+  out += '<div class="ley">' + h.turnos.filter(function (t) { return t.usa; }).map(function (t) { var k = PAL[t.color % PAL.length]; return '<span><i style="background:' + k[0] + '"></i>' + esc(t.letra) + ' ' + esc(t.nombre) + (t.general ? ' (general)' : '') + '</span>'; }).join('') +
     '<span><i style="background:#EDE9FE"></i>O Otro</span><span><i style="background:#EFEDE7"></i>— Descanso</span><span><i style="background:#F3E8FF"></i>P Permiso</span></div>';
   if (h.modo === 'semana') out += '<div class="xs mu" style="margin-top:6px">Borde naranja = cambio solo de esa fecha. Toca una celda para cambiarla.</div>';
   out += '</div>';
@@ -690,9 +749,12 @@ function aHor() {
 }
 function aCargarHor(lunes, modo) {
   var h = S.a.h || {};
-  api('adm_horarios', { suc: S.a.suc, lunes: lunes || (h.suc === S.a.suc ? h.lunes : ''), modo: modo || (h.suc === S.a.suc ? h.modo : 'semana') }).then(function (r) {
+  var suc = S.a.suc;
+  api('adm_horarios', { suc: suc, lunes: lunes || (h.suc === suc ? h.lunes : ''), modo: modo || (h.suc === suc ? h.modo : 'semana') }).then(function (r) {
     if (!r.ok) return alerta(r.error);
-    S.a.h = r.h; if (S.a.tab === 'hor') aPinta();
+    if (r.h.modo === 'semana') S.a.hs[r.h.suc] = r.h;
+    if (S.a.suc !== suc) return;
+    S.a.h = r.h; if (S.a.tab === 'hor' && !ocupado()) aPinta();
   });
 }
 function aHorModo(m) { aCargarHor(S.a.h.lunes, m); }
@@ -700,7 +762,7 @@ function aHorMover(n) {
   var p = S.a.h.lunes.split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + n, 12));
   aCargarHor(d.toISOString().slice(0, 10), 'semana');
 }
-function aRecH(r) { if (!r.ok) { alerta(r.error); return r; } S.a.h = r.h; cerrarSheet(); aPinta(); return r; }
+function aRecH(r) { if (!r.ok) { alerta(r.error); return r; } S.a.h = r.h; if (r.h.modo === 'semana') S.a.hs[r.h.suc] = r.h; cerrarSheet(); aPinta(); return r; }
 function aLimpiarSemana() {
   confirma('¿Quitar los cambios de esta semana y volver a la semana fija?').then(function (ok) { if (ok) api('adm_limpiar_semana', { suc: S.a.suc, lunes: S.a.h.lunes }).then(aRecH); });
 }
@@ -722,7 +784,7 @@ function nomDia1(j) { return ['lunes', 'martes', 'miércoles', 'jueves', 'vierne
 function aPintaSheet() {
   var h = S.a.h, e = S.a.ed, c = h.cols[e.i], x = c.celdas[e.j], d = h.dias[e.j];
   var fija = h.modo === 'fija';
-  var opc = h.turnos.map(function (t) {
+  var opc = h.turnos.filter(function (t) { return t.usa; }).map(function (t) {
     return '<button class="' + (e.tipo === 'turno' && e.turnoId === t.id ? 'on' : '') + '" onclick="aEd({tipo:\'turno\',turnoId:\'' + t.id + '\'})"><b>' + esc(t.nombre) + '</b><span>' + esc(t.entrada) + '–' + esc(t.salida) + (Number(t.comidaMin) ? ' · comida ' + esc(t.comida) : ' · sin comida') + '</span></button>';
   }).join('') +
     '<button class="' + (e.tipo === 'otro' ? 'on' : '') + '" onclick="aEd({tipo:\'otro\'})"><b>Otro horario</b><span>horas libres</span></button>' +
@@ -775,36 +837,48 @@ function aQuitarDia(alcance) {
 }
 
 function aTurnosV() {
-  var h = S.a.h, t = S.a.tEd;
-  var out = '<div class="card"><h2>Turnos de ' + esc(nomSuc(h.suc)) + '</h2><div class="lst">' + h.turnos.map(function (x) {
+  var h = S.a.h, t = S.a.tEd, suc = nomSuc(h.suc);
+  var orden = h.turnos.slice().sort(function (a, b) { return (b.usa - a.usa) || a.entrada.localeCompare(b.entrada); });
+  var out = '<div class="card"><h2 style="margin-bottom:2px">Turnos</h2><p class="xs mu" style="margin:0 0 6px">Catálogo para todas las sucursales. Marca los que usa ' + esc(suc) + '.</p><div class="lst">' + orden.map(function (x) {
     var k = PAL[x.color % PAL.length];
-    return '<div><span style="width:34px;height:34px;border-radius:10px;background:' + k[0] + ';color:' + k[1] + ';display:flex;align-items:center;justify-content:center;font-weight:800;flex:none">' + esc(x.letra) + '</span>' +
-      '<div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.general ? ' <span class="pill p-ok">General</span>' : '') + '<div class="xs mu">' + esc(x.entrada) + '–' + esc(x.salida) + (Number(x.comidaMin) ? ' · comida ' + esc(x.comida) + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div></div>' +
+    return '<div style="' + (x.usa ? '' : 'opacity:.55') + '"><button class="av" style="width:34px;height:34px;border-radius:10px;background:' + (x.usa ? '#17171A' : '#fff') + ';color:' + (x.usa ? '#fff' : 'var(--mu)') + ';border:2px solid ' + (x.usa ? '#17171A' : 'var(--ln)') + '" onclick="aTurnoUsar(\'' + x.id + '\',' + (x.usa ? 'false' : 'true') + ')" title="Usar en ' + esc(suc) + '">' + (x.usa ? '✓' : '') + '</button>' +
+      '<span style="width:30px;height:30px;border-radius:9px;background:' + k[0] + ';color:' + k[1] + ';display:flex;align-items:center;justify-content:center;font-weight:800;flex:none">' + esc(x.letra) + '</span>' +
+      '<div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.general ? ' <span class="pill p-ok">General</span>' : '') +
+      '<div class="xs mu">' + esc(x.entrada) + '–' + esc(x.salida) + (Number(x.comidaMin) ? ' · comida ' + esc(x.comida) + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
+      (x.usadoEn.length ? '<div class="xs mu">Usan: ' + esc(x.usadoEn.join(', ')) + '</div>' : '<div class="xs mu">Ninguna sucursal lo usa</div>') +
+      (x.usa && !x.general ? '<a href="#" class="xs" style="color:var(--ac);font-weight:800" onclick="aTurnoGeneral(\'' + x.id + '\');return false">Hacer general de ' + esc(suc) + '</a>' : '') + '</div>' +
       '<button class="btn sec sm" onclick="aTurnoEd(\'' + x.id + '\')">Editar</button></div>';
   }).join('') + '</div>';
   if (t) {
     out += '<div style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px"><b>' + (t.id ? 'Editar ' + esc(t.nombre) : 'Nuevo turno') + '</b>' +
-      '<div class="g2" style="margin-top:8px"><div class="fld"><label>Nombre</label><input id="tNom" value="' + esc(t.nombre || '') + '" placeholder="Tarde"></div><div class="fld"><label>Letra</label><input id="tLet" maxlength="1" value="' + esc(t.letra || '') + '" placeholder="T"></div></div>' +
+      (t.id && t.usadoEn && t.usadoEn.length > 1 ? '<div class="msg warn" style="font-size:13px">Lo usan ' + esc(t.usadoEn.join(' y ')) + ': el cambio aplica en todas.</div>' : '') +
+      '<div class="g2" style="margin-top:8px"><div class="fld"><label>Nombre</label><input id="tNom" value="' + esc(t.nombre || '') + '" placeholder="Vespertino"></div><div class="fld"><label>Letra</label><input id="tLet" maxlength="1" value="' + esc(t.letra || '') + '" placeholder="V"></div></div>' +
       '<div class="g2"><div class="fld"><label>Entrada</label><input id="tEnt" type="time" value="' + esc(t.entrada || '') + '"></div><div class="fld"><label>Salida</label><input id="tSal" type="time" value="' + esc(t.salida || '') + '"></div></div>' +
       '<div class="fld"><label>Comida</label><select id="tCc" onchange="$(\'tComBox\').className=this.value===\'si\'?\'g2\':\'hide\'"><option value="si"' + (Number(t.comidaMin) ? ' selected' : '') + '>Con comida</option><option value="no"' + (Number(t.comidaMin) ? '' : ' selected') + '>Sin comida (entran ya comidas)</option></select></div>' +
       '<div id="tComBox" class="' + (Number(t.comidaMin) ? 'g2' : 'hide') + '"><div class="fld"><label>Hora de comida</label><input id="tCom" type="time" value="' + esc(t.comida || '') + '"></div><div class="fld"><label>Minutos</label><input id="tCmin" inputmode="numeric" value="' + esc(Number(t.comidaMin) ? t.comidaMin : '') + '" placeholder="60"></div></div>' +
-      '<label class="row sm" style="margin:4px 0 12px"><input type="checkbox" id="tGen"' + (t.general ? ' checked' : '') + '> Es el turno general (para quien no tiene semana armada)</label>' +
+      (t.id ? '' : '<p class="xs mu" style="margin:0 0 10px">Se marcará como usado en ' + esc(suc) + '.</p>') +
       '<div class="g2"><button class="btn" onclick="aTurnoGuardar()">Guardar</button><button class="btn sec" onclick="S.a.tEd=null;aPinta()">Cancelar</button></div>' +
-      (t.id ? '<button class="btn sec" style="margin-top:8px;color:var(--bad)" onclick="aTurnoBorrar()">Borrar turno</button>' : '') + '</div>';
-  } else out += '<button class="btn sec" style="margin-top:8px" onclick="aTurnoEd(\'\')">+ Agregar turno</button>';
-  out += '<p class="xs mu">Tolerancia de la sucursal: ' + esc(h.tolerancia) + ' min (se cambia en «Sucursal»).</p></div>';
+      (t.id ? '<button class="btn sec" style="margin-top:8px;color:var(--bad)" onclick="aTurnoBorrar()">Borrar del catálogo</button>' : '') + '</div>';
+  } else out += '<button class="btn sec" style="margin-top:8px" onclick="aTurnoEd(\'\')">+ Nuevo turno</button>';
+  out += '<p class="xs mu">Tolerancia de ' + esc(suc) + ': ' + esc(h.tolerancia) + ' min (se cambia en «Sucursal»).</p></div>';
   return out;
 }
 function aTurnoEd(id) { S.a.tEd = id ? Object.assign({}, S.a.h.turnos.filter(function (t) { return t.id === id; })[0]) : { comidaMin: '60' }; aPinta(); }
 function aTurnoGuardar() {
   var t = S.a.tEd, h = S.a.h;
-  api('adm_turno', { id: t.id || '', suc: h.suc, nombre: $('tNom').value, letra: $('tLet').value, entrada: $('tEnt').value, salida: $('tSal').value,
-    conComida: $('tCc').value === 'si', comida: $('tCom').value, comidaMin: $('tCmin').value, general: $('tGen').checked, lunes: h.lunes, modo: h.modo })
-    .then(function (r) { if (r.ok) S.a.tEd = null; aRecH(r); });
+  var go = function () {
+    api('adm_turno', { id: t.id || '', suc: h.suc, nombre: $('tNom').value, letra: $('tLet').value, entrada: $('tEnt').value, salida: $('tSal').value,
+      conComida: $('tCc').value === 'si', comida: $('tCom').value, comidaMin: $('tCmin').value, lunes: h.lunes, modo: h.modo })
+      .then(function (r) { if (r.ok) S.a.tEd = null; aRecH(r); });
+  };
+  if (t.id && t.usadoEn && t.usadoEn.length > 1) confirma('Este turno lo usan ' + t.usadoEn.join(' y ') + '. ¿Cambiarlo en todas?').then(function (ok) { if (ok) go(); });
+  else go();
 }
+function aTurnoUsar(id, usar) { var h = S.a.h; api('adm_turno_usar', { id: id, suc: h.suc, usar: usar, lunes: h.lunes, modo: h.modo }).then(aRecH); }
+function aTurnoGeneral(id) { var h = S.a.h; api('adm_turno_usar', { id: id, suc: h.suc, general: true, lunes: h.lunes, modo: h.modo }).then(aRecH); }
 function aTurnoBorrar() {
   var t = S.a.tEd;
-  confirma('¿Borrar el turno ' + t.nombre + '? Quien lo tenga pasará al turno general.').then(function (ok) { if (ok) api('adm_turno_borrar', { id: t.id, lunes: S.a.h.lunes, modo: S.a.h.modo }).then(function (r) { if (r.ok) S.a.tEd = null; aRecH(r); }); });
+  confirma('¿Borrar ' + t.nombre + ' del catálogo? Quien lo tenga pasará al turno general de su sucursal.').then(function (ok) { if (ok) api('adm_turno_borrar', { id: t.id, suc: S.a.h.suc, lunes: S.a.h.lunes, modo: S.a.h.modo }).then(function (r) { if (r.ok) S.a.tEd = null; aRecH(r); }); });
 }
 
 iniciar();
