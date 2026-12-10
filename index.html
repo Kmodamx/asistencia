@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>KModa Asistencia</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
 :root{--tx:#17171A;--mu:#6B6B72;--bg:#F5F4F0;--card:#FFFFFF;--ln:#E4E2DC;--ac:#C2410C;--ok:#15803D;--okb:#DCFCE7;--bad:#B91C1C;--badb:#FEE2E2;--warn:#B45309;--warnb:#FEF3C7;--blue:#1D74C8}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -81,8 +81,21 @@ body.k{background:#17171A;color:#fff}
 <div id="app"><div class="spin"></div><p class="center mu">Cargando…</p></div>
 
 <script>
+// Compatibilidad con celulares/tabletas viejas
+window.onerror = function (msg, src, lin) {
+  var a = document.getElementById('app');
+  if (a) a.innerHTML = '<div style="padding:20px;font-family:sans-serif"><b>Ocurrió un error</b><p style="color:#B91C1C">' + String(msg).replace(/</g, '&lt;') + ' (línea ' + lin + ')</p><p style="color:#6B6B72;font-size:13px">Mándale captura a Julian. Si es una tableta vieja, actualiza «Android System WebView» y Telegram en Play Store.</p></div>';
+};
+if (!Object.assign) Object.assign = function (t) { for (var i = 1; i < arguments.length; i++) { var o = arguments[i]; if (o) for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) t[k] = o[k]; } return t; };
+var Q = (function () {
+  var o = {};
+  String(location.search || '').replace(/^\?/, '').split('&').forEach(function (p) {
+    if (!p) return; var i = p.indexOf('='); var k = decodeURIComponent((i < 0 ? p : p.slice(0, i)).replace(/\+/g, ' '));
+    o[k] = i < 0 ? '' : decodeURIComponent(p.slice(i + 1).replace(/\+/g, ' '));
+  });
+  return { get: function (k) { return o.hasOwnProperty(k) ? o[k] : null; } };
+})();
 var TG = (window.Telegram && Telegram.WebApp) || null;
-var Q = new URLSearchParams(location.search);
 var API = Q.get('api') || '';
 try { if (API) localStorage.setItem('ka_api', API); else API = localStorage.getItem('ka_api') || ''; } catch (e) {}
 var INIT = TG ? TG.initData : '';
@@ -96,10 +109,10 @@ function api(a, datos, ms) {
   var body = Object.assign({ a: a, init: INIT }, datos || {});
   var ctl = window.AbortController ? new AbortController() : null;
   var to = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 30000);
+  if (!window.fetch) return Promise.resolve({ ok: false, error: 'Este dispositivo es muy viejo para la app (sin fetch). Actualiza Android System WebView.' });
   return fetch(API, { method: 'POST', body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined, redirect: 'follow' })
     .then(function (r) { return r.json(); })
-    .catch(function () { return { ok: false, error: 'Sin conexión. Intenta de nuevo.', red: true }; })
-    .finally(function () { clearTimeout(to); });
+    .then(function (j) { clearTimeout(to); return j; }, function () { clearTimeout(to); return { ok: false, error: 'Sin conexión. Intenta de nuevo.', red: true }; });
 }
 
 function pinta(h) { $('app').innerHTML = h; }
