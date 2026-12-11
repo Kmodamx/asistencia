@@ -64,6 +64,7 @@ h1{font-size:22px;margin:0} h2{font-size:17px;margin:0 0 10px}
 .barc{position:relative;height:10px;border-radius:5px;background:#EFEDE7;margin:10px 0 2px} .barc i{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--blue)}
 .spn{display:inline-block;flex:none;width:13px;height:13px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;margin-right:6px;vertical-align:-2px;animation:gira .8s linear infinite}
 @keyframes gira{to{transform:rotate(360deg)}}
+.spn.osc{border-color:var(--tx);border-right-color:transparent} button[data-cargando]{opacity:.75!important}
 .ck{width:24px;height:24px;border-radius:12px;border:2px solid #D6D3CB;color:var(--mu);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex:none}
 .ck.y{background:var(--ok);border-color:var(--ok);color:#fff}
 .chk{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--ln);font-size:14px} .chk:first-of-type{border-top:0}
@@ -135,7 +136,22 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function 
 function ver(v) { return TG && TG.isVersionAtLeast && TG.isVersionAtLeast(v); }
 function vibra(t) { try { TG.HapticFeedback.notificationOccurred(t); } catch (e) {} }
 
+/* Botón que espera al servidor: ruedita y bloqueado hasta que responde (para que no parezca que no hizo nada). */
+var ULT_BTN = null;
+document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('button') : null; ULT_BTN = b ? { b: b, t: Date.now() } : null; }, true);
+function btnCargando() {
+  if (!ULT_BTN || Date.now() - ULT_BTN.t > 400) return null;
+  var b = ULT_BTN.b; ULT_BTN = null;
+  if (!b.isConnected || b.disabled || b.getAttribute('data-cargando')) return null;
+  b.setAttribute('data-cargando', '1'); b.disabled = true;
+  var sp = document.createElement('span'); sp.className = 'spn' + (/\bsec\b/.test(b.className) ? ' osc' : ''); b.insertBefore(sp, b.firstChild);
+  return function () { if (!b.isConnected) return; b.disabled = false; b.removeAttribute('data-cargando'); if (sp.parentNode) sp.parentNode.removeChild(sp); };
+}
 function api(a, datos, ms) {
+  var listo = btnCargando();
+  return api0(a, datos, ms).then(function (r) { if (listo) listo(); return r; });
+}
+function api0(a, datos, ms) {
   var body = Object.assign({ a: a, init: INIT }, datos || {});
   var ctl = window.AbortController ? new AbortController() : null;
   var to = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 30000);
@@ -322,7 +338,7 @@ function barCorte(h) {
 function fmtMin(m) { m = ((m % 1440) + 1440) % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
 function esperaPaso(p, h, base, i) {
   if (p === 'Entrada') return h.entrada;
-  if (p === 'Salida a comer') return h.comida;
+  if (p === 'Salida a comer') return h.comida || 'cuando quieras · ' + h.comidaMin + ' min';
   if (p === 'Regreso de comer') return base[i - 1] ? fmtMin(toMin(base[i - 1].hora) + Number(h.comidaMin || 0)) : '';
   if (p === 'Salida al corte') return h.corte ? h.corte.de : '';
   if (p === 'Regreso del corte') return h.corte ? h.corte.a + ' · tol. ' + h.corte.tol + ' min' : '';
@@ -351,7 +367,7 @@ function colab(r) {
     ? '<div class="card"><div class="sm mu">Hoy te toca · turno cortado</div><div class="b" style="font-size:20px;margin-top:2px">' + esc(h.entrada) + '–' + esc(h.corte.de) + ' <span class="mu sm">y</span> ' + esc(h.corte.a) + '–' + esc(h.salida) + '</div>' + barCorte(h) +
       '<div class="xs mu" style="margin-top:4px">Entrada: tolerancia ' + h.tolerancia + ' min · regreso del corte: ' + h.corte.tol + ' min</div></div>'
     : '<div class="card"><div class="sm mu">Hoy te toca</div><div class="b" style="font-size:18px;margin-top:2px">' + esc(h.nombre) + ' · ' + esc(h.entrada) + ' – ' + esc(h.salida) + '</div>' +
-      '<div class="xs mu" style="margin-top:4px">' + (h.comidaMin ? 'Comida ' + esc(h.comida) + ' (' + h.comidaMin + ' min)' : 'Sin comida') + ' · tolerancia ' + h.tolerancia + ' min</div></div>';
+      '<div class="xs mu" style="margin-top:4px">' + (h.comidaMin ? (h.comida ? 'Comida ' + esc(h.comida) : 'Comida libre') + ' (' + h.comidaMin + ' min)' : 'Sin comida') + ' · tolerancia ' + h.tolerancia + ' min</div></div>';
   var sem = (r.semana || []).map(function (d) {
     return '<div style="' + (d.hoy ? 'color:var(--ac);font-weight:800' : d.descanso ? 'color:var(--mu)' : '') + '"><span>' + esc(d.dia) + (d.hoy ? ' · hoy' : '') + '</span><span class="sp"></span><span>' + esc(d.descanso ? d.txt : d.txt) + '</span></div>';
   }).join('');
@@ -1210,9 +1226,10 @@ function hDia(hd, col, fecha, soloFija) {
   else if (p && p.comidaModo === 'otra') { h.comida = p.comida; h.comidaMin = numO(p.comidaMin, 0); }
   h.corte = t && h.turnoId ? corteC(t, numO(hd.tolerancia, 10)) : null;
   if (h.corte) { h.comida = ''; h.comidaMin = 0; }
-  if (!h.comida || !hmOk(h.comida)) { h.comida = ''; h.comidaMin = 0; }
+  if (h.comida && !hmOk(h.comida)) h.comida = '';
+  if (!(h.comidaMin > 0)) { h.comida = ''; h.comidaMin = 0; }
   h.horas = h.corte ? h.entrada + '–' + h.corte.de + ' / ' + h.corte.a + '–' + h.salida : h.entrada + '–' + h.salida;
-  h.txt = h.nombre + ' ' + h.horas + (h.corte ? ' · cortado' : h.comidaMin ? ' · comida ' + h.comida + ' (' + h.comidaMin + ' min)' : ' · sin comida');
+  h.txt = h.nombre + ' ' + h.horas + (h.corte ? ' · cortado' : h.comidaMin ? (h.comida ? ' · comida ' + h.comida : ' · comida libre') + ' (' + h.comidaMin + ' min)' : ' · sin comida');
   return h;
 }
 function corteC(t, tolSuc) {
@@ -1321,7 +1338,7 @@ function aPintaSheet() {
   var h = S.a.h, e = S.a.ed, c = h.cols[e.i], x = c.celdas[e.j], d = h.dias[e.j];
   var fija = h.modo === 'fija';
   var opc = h.turnos.filter(function (t) { return t.usa; }).map(function (t) {
-    return '<button class="' + (e.tipo === 'turno' && e.turnoId === t.id ? 'on' : '') + '" onclick="aEd({tipo:\'turno\',turnoId:\'' + t.id + '\'})"><b>' + esc(t.nombre) + '</b><span>' + esc(horasT(t)) + (t.corteDe ? ' · cortado' : Number(t.comidaMin) ? ' · comida ' + esc(t.comida) : ' · sin comida') + '</span></button>';
+    return '<button class="' + (e.tipo === 'turno' && e.turnoId === t.id ? 'on' : '') + '" onclick="aEd({tipo:\'turno\',turnoId:\'' + t.id + '\'})"><b>' + esc(t.nombre) + '</b><span>' + esc(horasT(t)) + (t.corteDe ? ' · cortado' : Number(t.comidaMin) ? ' · comida ' + (t.comida ? esc(t.comida) : 'libre') : ' · sin comida') + '</span></button>';
   }).join('') +
     '<button class="' + (e.tipo === 'otro' ? 'on' : '') + '" onclick="aEd({tipo:\'otro\'})"><b>Otro horario</b><span>horas libres</span></button>' +
     '<button class="' + (e.tipo === 'descanso' ? 'on' : '') + '" onclick="aEd({tipo:\'descanso\'})"><b>Descanso</b><span>no cuenta como falta</span></button>' +
@@ -1337,10 +1354,10 @@ function aPintaSheet() {
     var conTurno = e.tipo === 'turno' && t && Number(t.comidaMin) > 0;
     if (e.comidaModo === 'turno' && !conTurno) e.comidaModo = 'sin';
     html += '<div class="xs b mu" style="margin:14px 0 6px">COMIDA</div><div class="seg">' +
-      (conTurno ? '<button class="' + (e.comidaModo === 'turno' ? 'on' : '') + '" onclick="aEd({comidaModo:\'turno\'})">La del turno<br><span class="xs">' + esc(t.comida) + ' · ' + esc(t.comidaMin) + ' min</span></button>' : '') +
-      '<button class="' + (e.comidaModo === 'otra' ? 'on' : '') + '" onclick="aEd({comidaModo:\'otra\'})">Otra hora</button>' +
+      (conTurno ? '<button class="' + (e.comidaModo === 'turno' ? 'on' : '') + '" onclick="aEd({comidaModo:\'turno\'})">La del turno<br><span class="xs">' + (t.comida ? esc(t.comida) : 'libre') + ' · ' + esc(t.comidaMin) + ' min</span></button>' : '') +
+      '<button class="' + (e.comidaModo === 'otra' ? 'on' : '') + '" onclick="aEd({comidaModo:\'otra\'})">Otra</button>' +
       '<button class="' + (e.comidaModo === 'sin' ? 'on' : '') + '" onclick="aEd({comidaModo:\'sin\'})">Sin comida</button></div>';
-    if (e.comidaModo === 'otra') html += '<div class="g2" style="margin-top:10px"><div class="fld"><label>Hora de comida</label><input type="time" id="eCom" value="' + esc(e.comida) + '" onchange="S.a.ed.comida=this.value"></div><div class="fld"><label>Minutos</label><input id="eCmin" inputmode="numeric" value="' + esc(e.comidaMin) + '" placeholder="30" onchange="S.a.ed.comidaMin=this.value"></div></div>';
+    if (e.comidaModo === 'otra') html += '<div class="g2" style="margin-top:10px"><div class="fld"><label>Minutos</label><input id="eCmin" inputmode="numeric" value="' + esc(e.comidaMin) + '" placeholder="60" onchange="S.a.ed.comidaMin=this.value"></div><div class="fld"><label>Hora (opcional)</label><input type="time" id="eCom" value="' + esc(e.comida) + '" onchange="S.a.ed.comida=this.value"></div></div><p class="xs mu" style="margin:4px 0 0">Sin hora = comida libre: sale cuando quiera y tiene esos minutos.</p>';
   }
   if (fija) {
     html += '<button class="btn" style="margin-top:14px" onclick="aGuardarDia(\'fija\')">Guardar para todos los ' + nomDia(e.j) + '</button>';
@@ -1374,7 +1391,8 @@ function cambiarLocal(hd, colId, fecha, alcance, plan) {
 }
 function validaPlan(p) {
   if (p.tipo === 'otro' && (!hmOk(p.entrada) || !hmOk(p.salida))) return 'Pon la hora de entrada y de salida.';
-  if ((p.tipo === 'turno' || p.tipo === 'otro') && p.comidaModo === 'otra' && (!hmOk(p.comida) || !(Number(p.comidaMin) > 0))) return 'Pon la hora y los minutos de comida.';
+  if ((p.tipo === 'turno' || p.tipo === 'otro') && p.comidaModo === 'otra' && !(Number(p.comidaMin) > 0)) return 'Pon los minutos de comida.';
+  if ((p.tipo === 'turno' || p.tipo === 'otro') && p.comidaModo === 'otra' && p.comida && !hmOk(p.comida)) return 'Hora de comida no válida.';
   return '';
 }
 function aGuardarDia(alcance) {
@@ -1666,7 +1684,7 @@ function aTurnosV() {
     return '<div style="' + (x.usa ? '' : 'opacity:.55') + '"><button class="av" style="width:34px;height:34px;border-radius:10px;background:' + (x.usa ? '#17171A' : '#fff') + ';color:' + (x.usa ? '#fff' : 'var(--mu)') + ';border:2px solid ' + (x.usa ? '#17171A' : 'var(--ln)') + '" onclick="aTurnoUsar(\'' + x.id + '\',' + (x.usa ? 'false' : 'true') + ')" title="Usar en ' + esc(suc) + '">' + (x.usa ? '✓' : '') + '</button>' +
       '<span style="width:30px;height:30px;border-radius:9px;background:' + k[0] + ';color:' + k[1] + ';display:flex;align-items:center;justify-content:center;font-weight:800;flex:none">' + esc(x.letra) + '</span>' +
       '<div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.general ? ' <span class="pill p-ok">General</span>' : '') +
-      '<div class="xs mu">' + esc(horasT(x)) + (x.corteDe ? ' · <b>cortado</b> · regreso: ' + (x.corteTol !== '' && x.corteTol != null ? esc(x.corteTol) : esc(h.tolerancia)) + ' min' + (x.corteRet === 'no' ? ', sin retardo' : '') : Number(x.comidaMin) ? ' · comida ' + esc(x.comida) + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
+      '<div class="xs mu">' + esc(horasT(x)) + (x.corteDe ? ' · <b>cortado</b> · regreso: ' + (x.corteTol !== '' && x.corteTol != null ? esc(x.corteTol) : esc(h.tolerancia)) + ' min' + (x.corteRet === 'no' ? ', sin retardo' : '') : Number(x.comidaMin) ? (x.comida ? ' · comida ' + esc(x.comida) : ' · comida libre') + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
       (x.usadoEn.length ? '<div class="xs mu">Usan: ' + esc(x.usadoEn.join(', ')) + '</div>' : '<div class="xs mu">Ninguna sucursal lo usa</div>') +
       (x.usa && !x.general ? '<a href="#" class="xs" style="color:var(--ac);font-weight:800" onclick="aTurnoGeneral(\'' + x.id + '\');return false">Hacer general de ' + esc(suc) + '</a>' : '') + '</div>' +
       '<button class="btn sec sm" onclick="aTurnoEd(\'' + x.id + '\')">Editar</button></div>';
@@ -1684,8 +1702,8 @@ function aTurnosV() {
           '<div class="fld"><label>¿Llegar tarde del corte cuenta retardo?</label><select id="tCRet"><option value="si">Sí, cuenta retardo</option><option value="no"' + (t.corteRet === 'no' ? ' selected' : '') + '>No cuenta (solo queda la nota)</option></select></div>' +
           '<p class="xs mu" style="margin:0 0 10px">Entre bloques sale de la tienda: no lleva comida aparte. Registra 4 veces: entrada, salida al corte, regreso y salida.</p>'
         : '<div class="g2"><div class="fld"><label>Entrada</label><input id="tEnt" type="time" value="' + esc(t.entrada || '') + '"></div><div class="fld"><label>Salida</label><input id="tSal" type="time" value="' + esc(t.salida || '') + '"></div></div>' +
-          '<div class="fld"><label>Comida</label><select id="tCc" onchange="$(\'tComBox\').className=this.value===\'si\'?\'g2\':\'hide\'"><option value="si"' + (Number(t.comidaMin) ? ' selected' : '') + '>Con comida</option><option value="no"' + (Number(t.comidaMin) ? '' : ' selected') + '>Sin comida (entran ya comidas)</option></select></div>' +
-          '<div id="tComBox" class="' + (Number(t.comidaMin) ? 'g2' : 'hide') + '"><div class="fld"><label>Hora de comida</label><input id="tCom" type="time" value="' + esc(t.comida || '') + '"></div><div class="fld"><label>Minutos</label><input id="tCmin" inputmode="numeric" value="' + esc(Number(t.comidaMin) ? t.comidaMin : '') + '" placeholder="60"></div></div>') +
+          '<div class="fld"><label>Comida</label><select id="tCc" onchange="$(\'tComBox\').className=this.value===\'si\'?\'g2\':\'hide\';$(\'tComHint\').className=this.value===\'si\'?\'xs mu\':\'hide\'"><option value="si"' + (Number(t.comidaMin) ? ' selected' : '') + '>Con comida</option><option value="no"' + (Number(t.comidaMin) ? '' : ' selected') + '>Sin comida (entran ya comidas)</option></select></div>' +
+          '<div id="tComBox" class="' + (Number(t.comidaMin) ? 'g2' : 'hide') + '"><div class="fld"><label>Minutos</label><input id="tCmin" inputmode="numeric" value="' + esc(Number(t.comidaMin) ? t.comidaMin : '') + '" placeholder="60"></div><div class="fld"><label>Hora (opcional)</label><input id="tCom" type="time" value="' + esc(t.comida || '') + '"></div></div><p id="tComHint" class="' + (Number(t.comidaMin) ? 'xs mu' : 'hide') + '" style="margin:-4px 0 10px">Sin hora = comida libre: sale cuando quiera y tiene esos minutos.</p>') +
       (t.id ? '' : '<p class="xs mu" style="margin:0 0 10px">Se marcará como usado en ' + esc(suc) + '.</p>') +
       '<div class="g2"><button class="btn" onclick="aTurnoGuardar()">Guardar</button><button class="btn sec" onclick="S.a.tEd=null;aPinta()">Cancelar</button></div>' +
       (t.id ? '<button class="btn sec" style="margin-top:8px;color:var(--bad)" onclick="aTurnoBorrar()">Borrar del catálogo</button>' : '') + '</div>';
