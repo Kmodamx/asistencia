@@ -795,7 +795,8 @@ function aRechazar(rid, deshacer) {
 }
 
 /* ───── Reporte por rango ───── */
-function fechaMas(f, n) { var p = f.split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + n, 12)); return d.toISOString().slice(0, 10); }
+function hoyLocal() { var d = new Date(Date.now() - 6 * 3600000); return d.toISOString().slice(0, 10); }
+function fechaMas(f, n) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f || ''))) f = hoyLocal(); var p = f.split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + n, 12)); return d.toISOString().slice(0, 10); }
 function aReporte() {
   var d = S.a.d, hoy = d.hoyF, dsem = (new Date(hoy + 'T12:00:00Z').getUTCDay() + 6) % 7;
   var sucs = d.sucursales;
