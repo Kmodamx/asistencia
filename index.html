@@ -262,7 +262,7 @@ function iniciar() {
     var mismoRol = S.desdeCache && previo && previo.rol === r.rol;
     S.desdeCache = false;
     if (r.rol === 'admin') {
-      if (mismoRol && S.toque) { S.a.d = r.datos; if (!ocupado()) aPinta(); }
+      if (mismoRol && S.toque) { S.a.d = r.datos; S.r = r; if (S.vistaYo && r.mia) { if (!ocupado()) colab(r.mia); } else if (!ocupado()) aPinta(); }
       else admin(r);
       precargarHorarios();
       return;
@@ -388,6 +388,7 @@ function colab(r) {
   }).join('');
   var etiqueta = r.siguiente ? (h.descanso ? 'Registrar ' + r.siguiente.toLowerCase() + ' (día extra)' : 'Registrar ' + r.siguiente.toLowerCase()) : '';
   pinta('<div class="wrap">' +
+    (S.vistaYo ? '<button class="btn sec sm" style="width:auto;margin-bottom:10px" onclick="volverPanel()">← Panel de supervisora</button>' : '') +
     '<div class="row" style="margin-bottom:12px"><div><div class="xs b mu">' + esc((r.suc.nombre || '').toUpperCase()) + ' · ' + esc(r.fecha) + '</div><h1>Hola, ' + esc(r.corto || r.nombre.split(' ')[0]) + '</h1></div></div>' +
     tarjeta +
     (r.pasos && r.pasos.length ? pasosV(r) : r.hoy.length ? '<div class="card"><h2>Hoy</h2><div class="lst">' + hoy + '</div></div>' : '') +
@@ -446,7 +447,10 @@ function registrar() {
     vibra('success');
     var t = '✓ ' + esc(r.tipo) + ' · ' + esc(r.hora) + '<div class="sm" style="font-weight:600;margin-top:4px">a ' + r.distKiosko + ' m del kiosko' +
       (r.retardo ? ' · retardo ' + r.retardo + ' min' : '') + (r.nota ? ' · ' + esc(r.nota) : '') + (r.extra ? ' · ' + r.extra + ' min extra por aprobar' : '') + (r.diaExtra ? ' · día extra por aprobar' : '') + '</div>';
-    api('inicio').then(function (x) { if (x.ok && x.rol === 'col') { colab(x); resultado(r.retardo ? 'warn' : 'ok', t); } });
+    api('inicio').then(function (x) {
+      if (x.ok && x.rol === 'col') { colab(x); resultado(r.retardo ? 'warn' : 'ok', t); }
+      else if (x.ok && x.mia) { S.r = x; S.a.d = x.datos; S.vistaYo = true; colab(x.mia); resultado(r.retardo ? 'warn' : 'ok', t); }
+    });
   }).catch(function (e) {
     vibra('error');
     resultado('bad', esc(typeof e === 'string' ? e : 'Algo falló. Intenta de nuevo.'));
@@ -677,9 +681,12 @@ function admin(r) {
   var d = r.datos, sq = Q.get('suc');
   var suc0 = d.sucursales.filter(function (x) { return x.id === sq; })[0];
   var prev = S.a || {};
-  S.a = { d: d, tab: Q.get('tab') || prev.tab || 'hoy', suc: suc0 ? suc0.id : (prev.suc || (d.sucursales.length > 1 ? '*' : (d.sucursales[0] || {}).id)),
+  S.r = r;
+  S.a = { d: d, tab: Q.get('tab') || prev.tab || (r.mia ? 'yo' : 'hoy'), suc: suc0 ? suc0.id : (prev.suc || (d.sucursales.length > 1 ? '*' : (d.sucursales[0] || {}).id)),
     yo: r.yo, sup: !!r.sup, hd: prev.hd || {}, hv: prev.hv || {} };
   if (S.a.sup && S.a.tab === 'suc') S.a.tab = 'hoy';
+  if (S.a.tab === 'yo' && !r.mia) S.a.tab = 'hoy';
+  if (S.a.tab === 'yo') return verYo();
   aPinta();
   var cq = Q.get('col');
   if (cq && S.a.tab === 'hoy' && d.colaboradores.some(function (c) { return c.id === cq; })) aPersona(cq);
@@ -687,7 +694,10 @@ function admin(r) {
 function aRec(r) { if (r.ok && r.datos) { S.a.d = r.datos; aPinta(); } else if (!r.ok) alerta(r.error); return r; }
 function alerta(t) { try { TG.showAlert(t); } catch (e) { alert(t); } }
 function confirma(t) { return new Promise(function (ok) { try { TG.showConfirm(t, ok); } catch (e) { ok(confirm(t)); } }); }
-function aTab(t) { S.a.tab = t; if (t !== 'hoy' && t !== 'sol' && t !== 'extra' && S.a.suc === '*') S.a.suc = (S.a.d.sucursales[0] || {}).id; aPinta(); }
+/** Supervisora que también es colaboradora: su propia asistencia. */
+function verYo() { S.a.tab = 'yo'; S.vistaYo = true; colab(S.r.mia); }
+function volverPanel() { S.vistaYo = false; S.a.tab = 'hoy'; aPinta(); }
+function aTab(t) { if (t === 'yo') return verYo(); S.vistaYo = false; S.a.tab = t; if (t !== 'hoy' && t !== 'sol' && t !== 'extra' && S.a.suc === '*') S.a.suc = (S.a.d.sucursales[0] || {}).id; aPinta(); }
 function aSuc(s) { S.a.suc = s; S.a.tEd = null; cerrarSheet(); aPinta(); }
 /** Con muchas sucursales: un botón abre la cuadrícula para elegir. */
 function aElegirSuc() { abrirSheet(aPintaElegirSuc); }
@@ -706,6 +716,7 @@ function aPinta() {
   var d = S.a.d, t = S.a.tab;
   var tabs = [['hoy', 'Hoy', 0, '🕘'], ['hor', 'Horarios', 0, '🗓️'], ['per', 'Personal', 0, '👥'], ['sol', 'Solicitudes', d.solicitudes.length, '📥'], ['extra', 'Extra', d.extra.length, '⏱️']];
   if (!S.a.sup) tabs.push(['suc', 'Sucursal', 0, '🏬']);
+  if (S.r && S.r.mia) tabs.unshift(['yo', 'Yo', 0, '🙋']);
   var h = '<div class="wrap"><div class="hdrA"><div class="row"><div><div class="lb">' + (S.a.sup ? 'SUPERVISORA · ' + esc(S.a.yo).toUpperCase() : 'ADMIN') + ' · ' + esc(d.fecha).toUpperCase() + '</div><h1>Asistencia</h1></div><span class="sp"></span>' +
     '<button class="rf" onclick="aRecargar()">↻</button></div></div>' +
     '<div class="tabs tabsA" style="grid-template-columns:repeat(' + tabs.length + ',1fr)">' + tabs.map(function (x) { return '<button class="' + (t === x[0] ? 'on' : '') + '" onclick="aTab(\'' + x[0] + '\')"><i>' + x[3] + '</i>' + x[1] + (x[2] ? '<span class="badge">' + x[2] + '</span>' : '') + '</button>'; }).join('') + '</div>';
@@ -1025,7 +1036,7 @@ function aAdminQuitar(id) {
 function aSupsV() {
   var d = S.a.d, ed = S.a.supEd;
   var lista = (d.sups || []).map(function (x) {
-    return '<div><div class="sp"><b>' + esc(x.nombre) + '</b><div class="xs mu">' + esc(x.sucs.map(nomSuc).join(', ')) + '</div>' +
+    return '<div><div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.colId ? ' <span class="pill" style="background:#DBEAFE;color:#1E40AF">+ colaboradora</span>' : '') + '<div class="xs mu">' + esc(x.sucs.map(nomSuc).join(', ')) + '</div>' +
       '<div class="xs ' + (x.vinculada ? '' : 'mu') + '">' + (x.vinculada ? '✓ Telegram ' + esc(x.usuario) : 'Pendiente: que abra el bot con el código general y apruébala en Solicitudes') + '</div></div>' +
       '<button class="btn sec sm" onclick="S.a.supEd=' + esc(JSON.stringify(x)).replace(/"/g, '&quot;') + ';aPinta()">Editar</button></div>';
   }).join('');
@@ -1034,13 +1045,18 @@ function aSupsV() {
     '<div style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px"><b>' + (ed && ed.pid ? 'Editar ' + esc(ed.nombre) : 'Agregar supervisora') + '</b>' +
     '<div class="fld" style="margin-top:8px"><label>Nombre</label><input id="spNom" value="' + esc(f.nombre) + '"></div>' +
     '<div class="fld"><label>Sus sucursales</label><div class="tl">' + d.sucursales.map(function (s) { return '<label style="display:flex;gap:6px;align-items:center;padding:6px 10px;background:#F1EFE9;border-radius:10px;font-size:13px"><input type="checkbox" class="spS" value="' + s.id + '"' + (f.sucs.indexOf(s.id) >= 0 ? ' checked' : '') + '>' + esc(s.nombre) + '</label>'; }).join('') + '</div></div>' +
+    '<div class="fld"><label>También es colaboradora (registra su asistencia)</label><select id="spCol"><option value="">No</option>' +
+      d.sucursales.map(function (s) {
+        var cs = d.colaboradores.filter(function (c) { return c.sucursal === s.id; });
+        return cs.length ? '<optgroup label="' + esc(s.nombre) + '">' + cs.map(function (c) { return '<option value="' + c.id + '"' + (f.colId === c.id ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('') + '</optgroup>' : '';
+      }).join('') + '</select><div class="xs mu" style="margin-top:4px">Con un solo Telegram supervisa sus sucursales y marca su propia asistencia con QR.</div></div>' +
     '<div class="g2"><button class="btn" onclick="aSupGuardar()">Guardar</button>' + (ed ? '<button class="btn sec" onclick="S.a.supEd=null;aPinta()">Cancelar</button>' : '<span></span>') + '</div>' +
     (ed && ed.pid ? '<button class="btn sec" style="margin-top:8px;color:var(--bad)" onclick="aSupQuitar()">Quitar supervisora</button>' : '') +
     '<p class="xs mu">Ve Hoy, Horarios, Personal, Solicitudes y Extra solo de sus sucursales; aprueba altas y horas extra y le llegan sus avisos.</p></div></div>';
 }
 function aSupGuardar() {
   var sucs = Array.prototype.filter.call(document.querySelectorAll('.spS'), function (x) { return x.checked; }).map(function (x) { return x.value; });
-  api('adm_sup_guardar', { pid: S.a.supEd ? S.a.supEd.pid : '', nombre: $('spNom').value, sucs: sucs }).then(function (r) { if (r.ok) S.a.supEd = null; aRec(r); });
+  api('adm_sup_guardar', { pid: S.a.supEd ? S.a.supEd.pid : '', nombre: $('spNom').value, sucs: sucs, colId: $('spCol').value }).then(function (r) { if (r.ok) S.a.supEd = null; aRec(r); });
 }
 function aSupQuitar() { var x = S.a.supEd; confirma('¿Quitar a ' + x.nombre + ' como supervisora?').then(function (ok) { if (ok) api('adm_sup_quitar', { pid: x.pid }).then(function (r) { if (r.ok) S.a.supEd = null; aRec(r); }); }); }
 
@@ -1099,7 +1115,8 @@ function aExtra() {
     var det = x.tipo === 'dia' ? 'Día extra (registró en su descanso)' : x.tipo === 'pedida' ? 'Pidió de ' + esc(x.de) + ' a ' + esc(x.a) + (x.cubre ? ' · cubre a ' + esc(x.cubre) : '') : 'Salió ' + esc(x.minutos) + ' min después de su horario';
     var pill = x.tipo === 'dia' ? 'Día extra' : (Math.round(Number(x.minutos) / 6) / 10) + ' h';
     return '<div class="card"><div class="row"><div class="sp"><b>' + esc(x.colaborador) + '</b><div class="xs mu">' + esc(x.sucursal) + ' · ' + esc(x.fecha) + '</div><div class="sm">' + det + '</div></div><span class="pill p-warn">' + pill + '</span></div>' +
-      '<div class="g2" style="margin-top:10px"><button class="btn ok" onclick="aExt(\'' + x.id + '\',\'aprobada\')">Aprobar</button><button class="btn sec" onclick="aExt(\'' + x.id + '\',\'rechazada\')">Rechazar</button></div></div>';
+      (x.propia ? '<div class="msg warn" style="margin-top:10px;font-size:13px">Es tuya: la aprueba el administrador u otra supervisora.</div></div>'
+        : '<div class="g2" style="margin-top:10px"><button class="btn ok" onclick="aExt(\'' + x.id + '\',\'aprobada\')">Aprobar</button><button class="btn sec" onclick="aExt(\'' + x.id + '\',\'rechazada\')">Rechazar</button></div></div>');
   }).join('');
 }
 function aExt(id, e) { api('adm_extra', { id: id, estado: e }).then(aRec); }
