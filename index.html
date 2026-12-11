@@ -373,7 +373,7 @@ function colab(r) {
   }).join('');
   var etiqueta = r.siguiente ? (h.descanso ? 'Registrar ' + r.siguiente.toLowerCase() + ' (día extra)' : 'Registrar ' + r.siguiente.toLowerCase()) : '';
   pinta('<div class="wrap">' +
-    '<div class="row" style="margin-bottom:12px"><div><div class="xs b mu">' + esc((r.suc.nombre || '').toUpperCase()) + ' · ' + esc(r.fecha) + '</div><h1>Hola, ' + esc(r.nombre.split(' ')[0]) + '</h1></div></div>' +
+    '<div class="row" style="margin-bottom:12px"><div><div class="xs b mu">' + esc((r.suc.nombre || '').toUpperCase()) + ' · ' + esc(r.fecha) + '</div><h1>Hola, ' + esc(r.corto || r.nombre.split(' ')[0]) + '</h1></div></div>' +
     tarjeta +
     (r.pasos && r.pasos.length ? pasosV(r) : r.hoy.length ? '<div class="card"><h2>Hoy</h2><div class="lst">' + hoy + '</div></div>' : '') +
     '<div id="res"></div>' +
@@ -849,16 +849,44 @@ function aExcel() {
 }
 
 /* ───── Personal (+ supervisoras, NIP y hoja de alta) ───── */
+/** Nombre corto (guardado o sugerido por el servidor) y con apellido. */
+function nc(c) { return c.corto || String(c.nombre || '').split(' ')[0]; }
+function ncA(c) { return nc(c) + (c.ape && nc(c).indexOf(c.ape) < 0 ? ' ' + c.ape.split(' ').pop() : ''); }
+function aCortosV(s, cols) {
+  if (!cols.length) return '';
+  var falta = cols.filter(function (c) { return !c.cortoG; }).length;
+  if (!falta && !S.a.verCor) return '<p class="xs center" style="margin:0 0 10px"><a href="#" style="color:var(--mu)" onclick="S.a.verCor=true;aPinta();return false">✏️ Nombres cortos (cómo se ven en horarios, imagen y kiosko)</a></p>';
+  return '<div class="card"><div class="row"><h2 class="sp" style="margin:0">Nombres cortos</h2>' + (falta ? '<span class="tagA">' + falta + ' por revisar</span>' : '') + '</div>' +
+    '<p class="xs mu" style="margin:4px 0 8px">Así se ven en horarios, imagen y kiosko. La app los propone; corrige los que quieras (puedes poner como le dicen).</p>' +
+    cols.map(function (c) {
+      var p = c.nombre;
+      return '<div class="chk" style="gap:8px"><span class="sp sm" style="line-height:1.25;color:var(--mu)">' + esc(p) + '</span>' +
+        '<input data-cor="' + c.id + '" value="' + esc(nc(c)) + '" maxlength="20" style="width:118px;padding:8px 9px;border-radius:10px;font-weight:800;border:1.5px solid ' + (c.cortoRep ? '#F59E0B;background:#FFFBEB' : 'var(--ln)') + '"></div>';
+    }).join('') +
+    (cols.some(function (c) { return c.cortoRep; }) ? '<p class="xs mu" style="margin:6px 0 0">Amarillo = se repetía el nombre: se le agregó la inicial del apellido.</p>' : '') +
+    '<button class="btn" style="margin-top:10px" onclick="aGuardarCortos()">Guardar nombres cortos</button>' +
+    (falta ? '' : '<button class="btn sec" style="margin-top:8px" onclick="S.a.verCor=false;aPinta()">Cerrar</button>') + '</div>';
+}
+function aGuardarCortos() {
+  var l = [].map.call(document.querySelectorAll('[data-cor]'), function (i) { return { id: i.getAttribute('data-cor'), corto: i.value }; });
+  var vistos = {}, rep = '';
+  l.forEach(function (x) { var k = x.corto.trim().toLowerCase(); if (vistos[k]) rep = x.corto; vistos[k] = 1; });
+  var go = function () { api('adm_cortos', { suc: S.a.suc, lista: l }).then(function (r) { if (!r.ok) return alerta(r.error); S.a.verCor = false; aRec(r); vibra('success'); }); };
+  if (rep) return confirma('«' + rep.trim() + '» está repetido. ¿Guardar así?').then(function (ok) { if (ok) go(); });
+  go();
+}
 function aPer() {
   var s = sucSel(), d = S.a.d, e = S.a.edit || null;
   var cols = d.colaboradores.filter(function (c) { return c.sucursal === s.id; });
   var lista = cols.map(function (c) {
-    return '<div><div class="sp"><b>' + esc(c.nombre) + '</b>' + (c.nip ? '' : ' <span class="pill p-warn">sin NIP</span>') + '<div class="xs mu">' + (c.puesto ? esc(c.puesto) + ' · ' : '') + (c.tg ? '✓ Telegram ' + esc(c.tg) : 'Sin Telegram · solo kiosko') + (c.codigoDbf ? ' · código ' + esc(c.codigoDbf) : '') + '</div></div>' +
+    return '<div><div class="sp"><b>' + esc(c.nombre) + '</b>' + (c.nip ? '' : ' <span class="pill p-warn">sin NIP</span>') + '<div class="xs mu">' + (c.puesto ? esc(c.puesto) + ' · ' : '') + (c.tg ? '✓ Telegram ' + esc(c.tg) : 'Sin Telegram · solo kiosko') + (c.codigoDbf ? ' · código ' + esc(c.codigoDbf) : '') + ' · <b style="color:var(--tx)">«' + esc(nc(c)) + '»</b></div></div>' +
       '<button class="btn sec sm" onclick="aEditar(\'' + c.id + '\')">Editar</button></div>';
   }).join('');
   var f = e || { nombre: '' };
   var out = '<div class="card"><h2>' + (e ? 'Editar a ' + esc(e.nombre) : 'Agregar colaborador') + '</h2>' +
-    '<div class="fld"><label>Nombre</label><input id="pNom" value="' + esc(f.nombre) + '" placeholder="Nombre y apellido"></div>' +
+    (e && e.codigoDbf ? '<div class="fld"><label>Nombre (del DBF, se actualiza solo)</label><div class="sm mu" style="padding:4px 0 2px">' + esc(e.nombre) + '</div><input id="pNom" type="hidden" value="' + esc(f.nombre) + '"></div>'
+      : '<div class="fld"><label>Nombre</label><input id="pNom" value="' + esc(f.nombre) + '" placeholder="Nombre y apellido"></div>') +
+    '<div class="fld"><label>Nombre corto (como le dicen)</label><input id="pCor" maxlength="20" value="' + esc(e ? nc(e) : '') + '" placeholder="' + (e ? '' : 'Ej. Gaby (si lo dejas vacío, el primer nombre)') + '"></div>' +
     '<div class="g2"><div class="fld"><label>NIP (4 números)' + (e ? ' · vacío = no cambia' : '') + '</label><input id="pNip" inputmode="numeric" maxlength="4" placeholder="••••"></div>' +
     '<div class="fld"><label>Sucursal</label><select id="pSuc">' + d.sucursales.map(function (x) { return '<option value="' + x.id + '"' + ((e ? e.sucursal : s.id) === x.id ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select></div></div>' +
     '<p class="xs mu" style="margin:0 0 10px">Su horario se arma en la pestaña «Horarios». Si no le armas nada, usa el turno general.</p>' +
@@ -866,18 +894,19 @@ function aPer() {
     (e ? '<div class="g2" style="margin-top:8px">' + (e.tg ? '<button class="btn sec" onclick="aColAcc(\'adm_col_desvincular\')">Quitar Telegram</button>' : '<span></span>') +
       '<button class="btn sec" style="color:var(--bad)" onclick="aColAcc(\'adm_col_baja\')">Dar de baja</button></div><button class="btn sec" style="margin-top:8px" onclick="S.a.edit=null;aPinta()">Cancelar</button>' : '') +
     '</div>' +
+    aCortosV(s, cols) +
     '<div class="card"><h2>' + esc(s.nombre) + ' · ' + cols.length + '</h2>' + (cols.length ? '<div class="lst">' + lista + '</div>' : '<p class="mu sm">Sin colaboradores.</p>') +
     '<p class="xs mu">Para vincular su Telegram: que abran el bot, toquen «Registrar» y escriban el código de ' + esc(s.nombre) + ' <b>' + esc(s.codigoAlta) + '</b>; eligen su nombre y te llega la solicitud.</p>' +
     '<div class="g2"><button class="btn sec" onclick="aNipsPdf(false)">📄 Hoja de alta (PDF)</button><button class="btn sec" onclick="aNipsPdf(true)">🔑 NIP nuevos + hoja</button></div>' +
     (cols.some(function (c) { return !c.nip; }) ? '<button class="btn sec" style="margin-top:8px" onclick="aNipsFaltan()">🔑 NIP solo para las que no tienen (' + cols.filter(function (c) { return !c.nip; }).length + ')</button>' : '') +
     '<div id="pdfRes"></div></div>' + aVivoV(s);
-  if (!S.a.sup) out += aSupsV();
+  if (!S.a.sup) out += aSupsV() + aAdminsV();
   return out;
 }
 function aEditar(id) { S.a.edit = S.a.d.colaboradores.filter(function (c) { return c.id === id; })[0]; aPinta(); window.scrollTo(0, 0); }
 function aGuardarCol() {
   var e = S.a.edit;
-  var d = { id: e ? e.id : '', nombre: $('pNom').value, nip: $('pNip').value, sucursal: $('pSuc').value };
+  var d = { id: e ? e.id : '', nombre: $('pNom').value, nip: $('pNip').value, sucursal: $('pSuc').value, corto: $('pCor').value };
   api('adm_col_guardar', d).then(function (r) { if (r.ok) S.a.edit = null; aRec(r); });
 }
 function aColAcc(a) {
@@ -938,6 +967,18 @@ function aSync() {
     $('syRes').innerHTML = '<div class="msg ' + (y.errores.length ? 'warn' : 'ok') + '">' + (l.length ? l.join('<br>') : '✓ Sin cambios: coincide con el DBF') + '</div>';
   });
 }
+function aAdminsV() {
+  var l = S.a.d.admins || [];
+  return '<div class="card"><h2>Administradores</h2><div class="lst">' + l.map(function (x) {
+    return '<div><div class="sp"><b>' + esc(x.nombre || 'Admin') + '</b><div class="xs mu">' + (x.usuario ? esc(x.usuario) + ' · ' : '') + (x.yo ? 'tú' : x.desde ? 'desde ' + esc(x.desde) : '') + '</div></div>' +
+      (x.yo ? '<span class="pill p-ok">Admin</span>' : '<button class="btn sec sm" style="color:var(--bad)" onclick="aAdminQuitar(\'' + x.id + '\')">Quitar</button>') + '</div>';
+  }).join('') + '</div>' +
+    '<p class="xs mu" style="margin:8px 0 0">Ven todas las sucursales, crean turnos y reglas, dan de alta supervisoras y les llegan todos los avisos.<br><b>Para agregar uno:</b> que abra el bot → «Registrar» → escriba el código general <b>' + esc(S.a.d.codigoAlta || '') + '</b>, y en Solicitudes eliges «Administrador».</p></div>';
+}
+function aAdminQuitar(id) {
+  var x = (S.a.d.admins || []).filter(function (a) { return a.id === id; })[0] || {};
+  confirma('¿Quitar a ' + (x.nombre || 'este admin') + ' como administrador?').then(function (ok) { if (ok) api('adm_admin_quitar', { id: id }).then(function (r) { if (!r.ok) return alerta(r.error); aRec(r); }); });
+}
 function aSupsV() {
   var d = S.a.d, ed = S.a.supEd;
   var lista = (d.sups || []).map(function (x) {
@@ -989,6 +1030,7 @@ function aSol() {
     var pend = (d.sups || []).filter(function (x) { return !x.vinculada; });
     return '<div class="card">' + cab +
       '<div class="fld" style="margin-top:10px"><label>¿Quién es?</label><select id="sSel' + i + '"><option value="">Elige…</option>' +
+      (!d.sup ? '<optgroup label="Acceso total"><option value="a:">Administrador (mismo acceso que tú)</option></optgroup>' : '') +
       (pend.length ? '<optgroup label="Supervisoras">' + pend.map(function (x) { return '<option value="s:' + x.pid + '">Supervisora: ' + esc(x.nombre) + '</option>'; }).join('') + '</optgroup>' : '') +
       '<optgroup label="Colaboradores sin Telegram">' + libres.map(function (c) { return '<option value="c:' + c.id + '">' + esc(c.nombre) + ' · ' + esc(nomSuc(c.sucursal)) + '</option>'; }).join('') + '</optgroup>' +
       '<optgroup label="Celular de la tienda">' + d.sucursales.map(function (x) { return '<option value="k:' + x.id + '">Kiosko de ' + esc(x.nombre) + '</option>'; }).join('') + '</optgroup></select></div>' +
@@ -1000,7 +1042,8 @@ function aSolOk(i) {
   var s = S.a.d.solicitudes[i], v = $('sSel' + i).value;
   if (!v) return alerta('Elige quién es.');
   var d = { tgId: s.tgId };
-  if (v[0] === 'c') { d.accion = 'col'; d.colId = v.slice(2); } else if (v[0] === 's') { d.accion = 'sup'; d.pid = v.slice(2); } else { d.accion = 'kiosko'; d.suc = v.slice(2); }
+  if (v[0] === 'c') { d.accion = 'col'; d.colId = v.slice(2); } else if (v[0] === 's') { d.accion = 'sup'; d.pid = v.slice(2); } else if (v[0] === 'a') { d.accion = 'admin'; } else { d.accion = 'kiosko'; d.suc = v.slice(2); }
+  if (d.accion === 'admin') return confirma('¿Hacer administrador a ' + s.nombre + '? Podrá cambiar turnos, reglas y supervisoras de todas las sucursales.').then(function (ok) { if (ok) api('adm_sol', d).then(aRec); });
   api('adm_sol', d).then(aRec);
 }
 function aSolNo(i) { var s = S.a.d.solicitudes[i]; confirma('¿Rechazar a ' + s.nombre + '?').then(function (ok) { if (ok) api('adm_sol', { tgId: s.tgId, accion: 'no' }).then(aRec); }); }
@@ -1223,571 +1266,4 @@ function hDia(hd, col, fecha, soloFija) {
   }
   var t = null;
   if (!p) t = gen;
-  else if (p.tipo === 'turno') t = usados.filter(function (x) { return x.id === p.turnoId; })[0] || gen;
-  if (p && p.tipo === 'otro') { h.nombre = 'Otro horario'; h.letra = 'O'; h.entrada = p.entrada; h.salida = p.salida; }
-  else if (t) { h.nombre = t.nombre; h.letra = t.letra; h.turnoId = t.id; h.entrada = t.entrada; h.salida = t.salida; h.comida = t.comida; h.comidaMin = numO(t.comidaMin, 0); }
-  else { h.nombre = 'General'; h.letra = 'G'; h.entrada = col.entrada || hd.legacy.entrada; h.salida = col.salida || hd.legacy.salida; h.comida = hd.legacy.comida; h.comidaMin = numO(hd.legacy.comidaMin, 0); }
-  if (p && p.comidaModo === 'sin') { h.comida = ''; h.comidaMin = 0; }
-  else if (p && p.comidaModo === 'otra') { h.comida = p.comida; h.comidaMin = numO(p.comidaMin, 0); }
-  h.corte = t && h.turnoId ? corteC(t, numO(hd.tolerancia, 10)) : null;
-  if (h.corte) { h.comida = ''; h.comidaMin = 0; }
-  if (h.comida && !hmOk(h.comida)) h.comida = '';
-  if (!(h.comidaMin > 0)) { h.comida = ''; h.comidaMin = 0; }
-  h.horas = h.corte ? h.entrada + '–' + h.corte.de + ' / ' + h.corte.a + '–' + h.salida : h.entrada + '–' + h.salida;
-  h.txt = h.nombre + ' ' + h.horas + (h.corte ? ' · cortado' : h.comidaMin ? (h.comida ? ' · comida ' + h.comida : ' · comida libre') + ' (' + h.comidaMin + ' min)' : ' · sin comida');
-  return h;
-}
-function corteC(t, tolSuc) {
-  if (!t || !hmOk(t.corteDe) || !hmOk(t.corteA)) return null;
-  var tol = numO(t.corteTol, tolSuc);
-  return { de: t.corteDe, a: t.corteA, tol: tol, ret: t.corteRet === 'no' ? 'no' : 'si', aviso: numO(t.corteAviso, tol + 10) };
-}
-/** Arma la cuadrícula de una semana (o la semana fija) sin ir al servidor. */
-function armarH(hd, lunes, modo) {
-  var fija = modo === 'fija', dias = [];
-  for (var i = 0; i < 7; i++) { var f = fechaMas(lunes, i); dias.push({ fecha: f, et: fija ? DIAS_C[i] : etDia(f), hoy: f === hd.hoy }); }
-  var hay = false;
-  var gen = hd.catalogo.filter(function (t) { return t.usa && t.id === hd.general; })[0] || hd.catalogo.filter(function (t) { return t.usa; })[0];
-  return {
-    suc: hd.suc, lunes: lunes, modo: fija ? 'fija' : 'semana', dias: dias, hoy: hd.hoy, tolerancia: hd.tolerancia,
-    turnos: hd.catalogo.map(function (t) { return Object.assign({}, t, { general: !!gen && gen.id === t.id }); }),
-    cols: hd.cols.map(function (c) {
-      return { id: c.id, nombre: c.nombre, celdas: dias.map(function (d) {
-        var h = hDia(hd, c, d.fecha, fija);
-        if (h.fuente === 'cambio') hay = true;
-        var ci = -1; hd.catalogo.forEach(function (t, k) { if (t.id === h.turnoId) ci = k; });
-        return Object.assign({ fecha: d.fecha, color: h.tipo === 'otro' ? 'otro' : ci }, h);
-      }) };
-    }),
-    hayCambios: hay
-  };
-}
-function vistaH() { var v = S.a.hv[S.a.suc]; if (!v) v = S.a.hv[S.a.suc] = { lunes: '', modo: 'turno' }; return v; }
-function recalcH() { var hd = S.a.hd[S.a.suc]; if (!hd) return null; var v = vistaH(); if (!v.lunes) v.lunes = lunesDe(hd.hoy); S.a.h = armarH(hd, v.lunes, v.modo === 'fija' ? 'fija' : 'semana'); return S.a.h; }
-function cargarHD(suc, pintar) {
-  return api('adm_hdatos', { suc: suc }).then(function (r) {
-    if (!r.ok) { if (pintar) alerta(r.error); return; }
-    S.a.hd[suc] = r.hd;
-    if (S.a.tab === 'hor' && S.a.suc === suc && !ocupado()) aPinta();
-  });
-}
-function precargarHorarios() {
-  var ids = S.a.d.sucursales.map(function (x) { return x.id; });
-  var sig = function (i) { if (i >= ids.length) return; if (S.a.hd[ids[i]]) return sig(i + 1); cargarHD(ids[i]).then(function () { sig(i + 1); }); };
-  sig(0);
-}
-/** Si en Personal se agregó, quitó o renombró a alguien, los horarios guardados en el celular ya no sirven: se vuelven a pedir. */
-function hdVigente(suc) {
-  var hd = S.a.hd[suc]; if (!hd || !S.a.d) return;
-  var f = function (l) { return l.map(function (c) { return c.id + ':' + c.nombre; }).sort().join('|'); };
-  var ahora = f(S.a.d.colaboradores.filter(function (c) { return c.sucursal === suc; })), tiene = f(hd.cols || []);
-  S.a.hdRe = S.a.hdRe || {};
-  if (ahora !== tiene && (!S.a.hdRe[suc] || Date.now() - S.a.hdRe[suc] > 15000)) { S.a.hdRe[suc] = Date.now(); delete S.a.hd[suc]; }
-}
-function aHor() {
-  hdVigente(S.a.suc);
-  if (!S.a.hd[S.a.suc]) { cargarHD(S.a.suc, true); return '<div class="card center mu">Cargando horarios…</div>'; }
-  var h = recalcH();
-  var lunesTxt = h.dias[0].et + ' – ' + h.dias[6].et;
-  var vm = vistaH().modo;
-  var out = '<div class="seg" style="margin-bottom:10px"><button class="' + (vm === 'turno' ? 'on' : '') + '" onclick="aHorModo(\'turno\')">Por turno</button><button class="' + (vm === 'semana' ? 'on' : '') + '" onclick="aHorModo(\'semana\')">Por persona</button><button class="' + (vm === 'fija' ? 'on' : '') + '" onclick="aHorModo(\'fija\')">Semana fija</button></div>';
-  if (h.modo === 'semana') out += '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" onclick="aHorMover(-7)">‹</button><b class="sp center">' + esc(lunesTxt) + '</b>' +
-    (h.lunes !== lunesDe(h.hoy) ? '<button class="btn sec sm" onclick="aHorHoy()">Hoy</button>' : '') + '<button class="btn sec sm" onclick="aHorMover(7)">›</button></div>';
-  else out += '<p class="xs mu" style="margin:0 0 10px">Lo que le toca cada semana. Los cambios de una fecha se hacen en «Semana».</p>';
-  if (vm === 'turno') return out + aHorTurno(h) + (S.a.sup ? '' : aTurnosV());
-  out += '<div class="card" style="padding:12px">';
-  if (!h.cols.length) out += '<p class="mu sm">Sin colaboradores en esta sucursal.</p>';
-  else {
-    out += '<div class="hg"><span></span>' + h.dias.map(function (d) { return '<span class="hd' + (d.hoy && h.modo === 'semana' ? ' hoy' : '') + '">' + esc(d.et) + '</span>'; }).join('') + '</div>';
-    h.cols.forEach(function (c, i) {
-      out += '<div class="hg" style="margin-top:5px"><span class="nm">' + esc(c.nombre.split(' ')[0]) + '</span>' + c.celdas.map(function (x, j) {
-        var k = colorCelda(x);
-        return '<button class="' + (x.fuente === 'cambio' ? 'cam' : '') + '" style="background:' + k[0] + ';color:' + k[1] + '" onclick="aCelda(' + i + ',' + j + ')" title="' + esc(x.txt) + '">' + esc(x.letra) + '</button>';
-      }).join('') + '</div>';
-    });
-  }
-  out += '<div class="ley">' + h.turnos.filter(function (t) { return t.usa; }).map(function (t) { var k = PAL[t.color % PAL.length]; return '<span><i style="background:' + k[0] + '"></i>' + esc(t.letra) + ' ' + esc(t.nombre) + (t.corteDe ? ' (cortado)' : '') + (t.general ? ' (general)' : '') + '</span>'; }).join('') +
-    '<span><i style="background:#EDE9FE"></i>O Otro</span><span><i style="background:#EFEDE7"></i>— Descanso</span><span><i style="background:#F3E8FF"></i>P Permiso</span></div>';
-  if (h.modo === 'semana') out += '<div class="xs mu" style="margin-top:6px">Borde naranja = cambio solo de esa fecha. Toca una celda para cambiarla.</div>';
-  out += '</div>';
-  if (h.modo === 'semana' && h.hayCambios) out += '<button class="btn sec" style="margin-bottom:12px" onclick="aLimpiarSemana()">↺ Volver a la semana fija</button>';
-  if (!S.a.sup) out += aTurnosV();
-  return out;
-}
-function aHorModo(m) { vistaH().modo = m; aPinta(); }
-function aHorMover(n) { var v = vistaH(); v.lunes = fechaMas(v.lunes, n); if (v.modo === 'fija') v.modo = 'semana'; aPinta(); }
-function aHorHoy() { var v = vistaH(); v.lunes = lunesDe(S.a.hd[S.a.suc].hoy); aPinta(); }
-/** Respuesta del servidor con hd (datos de horarios) → se recalcula todo en el celular. */
-function aRecH(r) {
-  if (!r.ok) { alerta(r.error); return r; }
-  if (r.hd) S.a.hd[r.hd.suc] = r.hd;
-  cerrarSheet(); aPinta(); return r;
-}
-function aLimpiarSemana() {
-  var hd = S.a.hd[S.a.suc], v = vistaH(), fin = fechaMas(v.lunes, 6);
-  confirma('¿Quitar los cambios de esta semana y volver a la semana fija?').then(function (ok) {
-    if (!ok) return;
-    var antes = JSON.stringify(hd.cambios);
-    hd.cambios = hd.cambios.filter(function (x) { return x.fecha < v.lunes || x.fecha > fin; });
-    aPinta();
-    api('adm_limpiar_semana', { suc: S.a.suc, lunes: v.lunes }).then(function (r) { if (!r.ok) hd.cambios = JSON.parse(antes); aRecH(r.ok ? r : (aPinta(), r)); });
-  });
-}
-function cerrarSheet() { var m = $('hMod'); if (m) m.remove(); }
-
-function aCelda(i, j) {
-  var h = S.a.h, c = h.cols[i], x = c.celdas[j];
-  var tipoIni = x.fuente === 'general' ? 'turno' : x.tipo;
-  S.a.ed = { i: i, j: j, tipo: tipoIni, turnoId: x.turnoId, entrada: x.tipo === 'otro' ? x.entrada : '', salida: x.tipo === 'otro' ? x.salida : '',
-    comidaModo: x.comidaModo || 'turno', comida: x.comidaModo === 'otra' ? x.comida : '', comidaMin: x.comidaModo === 'otra' ? x.comidaMin : '', nota: x.nota || '' };
-  var m = document.createElement('div'); m.className = 'modal'; m.id = 'hMod';
-  m.onclick = function (e) { if (e.target === m) cerrarSheet(); };
-  m.innerHTML = '<div class="sheet" id="hSheet"></div>';
-  document.body.appendChild(m);
-  aPintaSheet();
-}
-function nomDia(j) { return ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'][j]; }
-function nomDia1(j) { return ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][j]; }
-function aPintaSheet() {
-  var h = S.a.h, e = S.a.ed, c = h.cols[e.i], x = c.celdas[e.j], d = h.dias[e.j];
-  var fija = h.modo === 'fija';
-  var opc = h.turnos.filter(function (t) { return t.usa; }).map(function (t) {
-    return '<button class="' + (e.tipo === 'turno' && e.turnoId === t.id ? 'on' : '') + '" onclick="aEd({tipo:\'turno\',turnoId:\'' + t.id + '\'})"><b>' + esc(t.nombre) + '</b><span>' + esc(horasT(t)) + (t.corteDe ? ' · cortado' : Number(t.comidaMin) ? ' · comida ' + (t.comida ? esc(t.comida) : 'libre') : ' · sin comida') + '</span></button>';
-  }).join('') +
-    '<button class="' + (e.tipo === 'otro' ? 'on' : '') + '" onclick="aEd({tipo:\'otro\'})"><b>Otro horario</b><span>horas libres</span></button>' +
-    '<button class="' + (e.tipo === 'descanso' ? 'on' : '') + '" onclick="aEd({tipo:\'descanso\'})"><b>Descanso</b><span>no cuenta como falta</span></button>' +
-    (fija ? '' : '<button class="' + (e.tipo === 'permiso' ? 'on' : '') + '" onclick="aEd({tipo:\'permiso\'})"><b>Permiso</b><span>descanso con nota</span></button>');
-  var t = h.turnos.filter(function (z) { return z.id === e.turnoId; })[0];
-  var trab = e.tipo === 'turno' || e.tipo === 'otro';
-  var html = '<div class="row"><div class="sp"><b style="font-size:18px">' + esc(c.nombre) + '</b><div class="sm mu">' + (fija ? 'Todos los ' + nomDia(e.j) : esc(d.et) + ' · ' + esc(x.txt)) + '</div></div><button class="btn sec sm" onclick="cerrarSheet()">Cancelar</button></div>' +
-    '<div class="xs b mu" style="margin:14px 0 6px">TURNO</div><div class="opc">' + opc + '</div>';
-  if (e.tipo === 'otro') html += '<div class="g2" style="margin-top:10px"><div class="fld"><label>Entrada</label><input type="time" id="eEnt" value="' + esc(e.entrada) + '" onchange="S.a.ed.entrada=this.value"></div><div class="fld"><label>Salida</label><input type="time" id="eSal" value="' + esc(e.salida) + '" onchange="S.a.ed.salida=this.value"></div></div>';
-  if (e.tipo === 'permiso') html += '<div class="fld" style="margin-top:10px"><label>Nota (opcional)</label><input id="eNota" value="' + esc(e.nota) + '" placeholder="Cita médica, trámite…" onchange="S.a.ed.nota=this.value"></div>';
-  if (e.tipo === 'turno' && t && t.corteDe) html += '<p class="xs mu" style="margin:10px 0 0">Turno cortado: sale de la tienda de ' + esc(t.corteDe) + ' a ' + esc(t.corteA) + ' (no lleva comida aparte).</p>';
-  else if (trab) {
-    var conTurno = e.tipo === 'turno' && t && Number(t.comidaMin) > 0;
-    if (e.comidaModo === 'turno' && !conTurno) e.comidaModo = 'sin';
-    html += '<div class="xs b mu" style="margin:14px 0 6px">COMIDA</div><div class="seg">' +
-      (conTurno ? '<button class="' + (e.comidaModo === 'turno' ? 'on' : '') + '" onclick="aEd({comidaModo:\'turno\'})">La del turno<br><span class="xs">' + (t.comida ? esc(t.comida) : 'libre') + ' · ' + esc(t.comidaMin) + ' min</span></button>' : '') +
-      '<button class="' + (e.comidaModo === 'otra' ? 'on' : '') + '" onclick="aEd({comidaModo:\'otra\'})">Otra</button>' +
-      '<button class="' + (e.comidaModo === 'sin' ? 'on' : '') + '" onclick="aEd({comidaModo:\'sin\'})">Sin comida</button></div>';
-    if (e.comidaModo === 'otra') html += '<div class="g2" style="margin-top:10px"><div class="fld"><label>Minutos</label><input id="eCmin" inputmode="numeric" value="' + esc(e.comidaMin) + '" placeholder="60" onchange="S.a.ed.comidaMin=this.value"></div><div class="fld"><label>Hora (opcional)</label><input type="time" id="eCom" value="' + esc(e.comida) + '" onchange="S.a.ed.comida=this.value"></div></div><p class="xs mu" style="margin:4px 0 0">Sin hora = comida libre: sale cuando quiera y tiene esos minutos.</p>';
-  }
-  if (fija) {
-    html += '<button class="btn" style="margin-top:14px" onclick="aGuardarDia(\'fija\')">Guardar para todos los ' + nomDia(e.j) + '</button>';
-    if (x.fuente === 'semana') html += '<button class="btn sec" style="margin-top:8px" onclick="aQuitarDia(\'fija\')">Usar el turno general</button>';
-  } else {
-    html += '<div class="xs b mu" style="margin:14px 0 6px">¿PARA CUÁNDO?</div><div class="g2"><button class="btn" onclick="aGuardarDia(\'fecha\')">Solo este ' + nomDia1(e.j) + '</button>' +
-      (e.tipo === 'permiso' ? '<span></span>' : '<button class="btn sec" onclick="aGuardarDia(\'fija\')">Todos los ' + nomDia(e.j) + '</button>') + '</div>';
-    if (x.fuente === 'cambio') html += '<button class="btn sec" style="margin-top:8px" onclick="aQuitarDia(\'fecha\')">Quitar el cambio de este día</button>';
-  }
-  $('hSheet').innerHTML = html;
-}
-function aEd(o) {
-  var e = S.a.ed;
-  ['eEnt', 'eSal', 'eCom', 'eCmin', 'eNota'].forEach(function (id) { var el = $(id); if (el) e[{ eEnt: 'entrada', eSal: 'salida', eCom: 'comida', eCmin: 'comidaMin', eNota: 'nota' }[id]] = el.value; });
-  Object.assign(e, o);
-  if (o.tipo === 'turno') { var t = S.a.h.turnos.filter(function (z) { return z.id === o.turnoId; })[0]; if (e.comidaModo !== 'otra') e.comidaModo = t && Number(t.comidaMin) > 0 ? 'turno' : 'sin'; }
-  aPintaSheet();
-}
-/** Guardar un día: se ve al instante (optimista) y el servidor confirma atrás. */
-function cambiarLocal(hd, colId, fecha, alcance, plan) {
-  var fila = plan ? { tipo: plan.tipo, turnoId: plan.tipo === 'turno' ? plan.turnoId : '', entrada: plan.tipo === 'otro' ? plan.entrada : '', salida: plan.tipo === 'otro' ? plan.salida : '',
-    comidaModo: plan.tipo === 'otro' && plan.comidaModo === 'turno' ? 'sin' : (plan.comidaModo || 'turno'), comida: plan.comidaModo === 'otra' ? plan.comida : '', comidaMin: plan.comidaModo === 'otra' ? String(plan.comidaMin) : '' } : null;
-  if (alcance === 'fija') {
-    var dia = String(diaSem(fecha));
-    hd.semana = hd.semana.filter(function (x) { return !(x.colId === colId && x.dia === dia); });
-    if (fila) hd.semana.push(Object.assign({ colId: colId, dia: dia }, fila));
-  } else {
-    hd.cambios = hd.cambios.filter(function (x) { return !(x.colId === colId && x.fecha === fecha); });
-    if (fila) hd.cambios.push(Object.assign({ colId: colId, fecha: fecha, nota: plan.nota || '' }, fila));
-  }
-}
-function validaPlan(p) {
-  if (p.tipo === 'otro' && (!hmOk(p.entrada) || !hmOk(p.salida))) return 'Pon la hora de entrada y de salida.';
-  if ((p.tipo === 'turno' || p.tipo === 'otro') && p.comidaModo === 'otra' && !(Number(p.comidaMin) > 0)) return 'Pon los minutos de comida.';
-  if ((p.tipo === 'turno' || p.tipo === 'otro') && p.comidaModo === 'otra' && p.comida && !hmOk(p.comida)) return 'Hora de comida no válida.';
-  return '';
-}
-function aGuardarDia(alcance) {
-  aEd({});
-  var h = S.a.h, e = S.a.ed, c = h.cols[e.i], d = h.dias[e.j], hd = S.a.hd[S.a.suc];
-  var plan = { tipo: e.tipo, turnoId: e.turnoId, entrada: e.entrada, salida: e.salida, comidaModo: e.comidaModo, comida: e.comida, comidaMin: e.comidaMin, nota: e.nota };
-  var err = validaPlan(plan); if (err) return alerta(err);
-  var antes = JSON.stringify({ s: hd.semana, c: hd.cambios });
-  cambiarLocal(hd, c.id, d.fecha, alcance, plan);
-  cerrarSheet(); aPinta();
-  api('adm_dia', { colId: c.id, fecha: d.fecha, alcance: alcance, plan: plan }).then(function (r) {
-    if (!r.ok) { var b = JSON.parse(antes); hd.semana = b.s; hd.cambios = b.c; aPinta(); return alerta(r.error); }
-    if (r.hd) { S.a.hd[r.hd.suc] = r.hd; if (!ocupado()) aPinta(); }
-  });
-}
-function aQuitarDia(alcance) {
-  var h = S.a.h, e = S.a.ed, c = h.cols[e.i], d = h.dias[e.j], hd = S.a.hd[S.a.suc];
-  var antes = JSON.stringify({ s: hd.semana, c: hd.cambios });
-  cambiarLocal(hd, c.id, d.fecha, alcance, null);
-  cerrarSheet(); aPinta();
-  api('adm_dia', { colId: c.id, fecha: d.fecha, alcance: alcance, quitar: true }).then(function (r) {
-    if (!r.ok) { var b = JSON.parse(antes); hd.semana = b.s; hd.cambios = b.c; aPinta(); return alerta(r.error); }
-    if (r.hd) { S.a.hd[r.hd.suc] = r.hd; if (!ocupado()) aPinta(); }
-  });
-}
-
-/* ───── Horarios por turno (como el póster): filas = turnos, columnas = días ───── */
-function filasTurno(h) {
-  var us = h.turnos.filter(function (t) { return t.usa; }).sort(function (a, b) { return a.entrada.localeCompare(b.entrada) || (a.corteDe ? 0 : 1) - (b.corteDe ? 0 : 1) || a.salida.localeCompare(b.salida); });
-  var vac = function () { return h.dias.map(function () { return []; }); };
-  var rows = us.map(function (t) { return { k: t.id, t: t, cor: !!t.corteDe, et: t.corteDe ? [t.entrada + '–' + t.corteDe, t.corteA + '–' + t.salida] : [t.entrada + '–' + t.salida], celdas: vac() }; });
-  var otro = { k: 'otro', et: ['Otro'], celdas: vac() }, perm = { k: 'permiso', et: ['Permiso'], celdas: vac() }, desc = { k: 'descanso', et: ['Descanso'], celdas: vac() };
-  h.cols.forEach(function (c) {
-    c.celdas.forEach(function (x, j) {
-      var r = x.permiso ? perm : x.descanso ? desc : x.tipo === 'otro' ? otro : rows.filter(function (z) { return z.k === x.turnoId; })[0];
-      if (r) r.celdas[j].push({ c: c, x: x });
-    });
-  });
-  var hay = function (r) { return r.celdas.some(function (l) { return l.length; }); };
-  return rows.concat(hay(otro) ? [otro] : [], hay(perm) ? [perm] : [], [desc]);
-}
-function tablaTurno(h, clic) {
-  var rows = filasTurno(h);
-  return '<table class="ht"><tr><th style="width:44px">Turno</th>' + h.dias.map(function (d) { var p = d.et.split(' '); return '<th class="' + (d.hoy ? 'hoy' : '') + '">' + esc(p[0]) + (p[1] ? '<br>' + esc(p[1]) : '') + '</th>'; }).join('') + '</tr>' +
-    rows.map(function (r) {
-      return '<tr class="' + (r.cor ? 'cor' : r.k === 'descanso' || r.k === 'permiso' ? 'dsc' : '') + '"><td class="et">' + (r.t ? r.et.map(function (t) { return esc(t.replace(/:00/g, '').replace(/^0/, '').replace(/–0/, '–')); }) : [r.k === 'descanso' ? 'Desc.' : esc(r.et[0])]).join('<br>') + (r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe ? '<div title="Con comida" style="font-size:13px;line-height:1.3">🍔</div>' : '') + '</td>' + r.celdas.map(function (l, j) {
-        var ok = clic && r.k !== 'otro' && r.k !== 'permiso';
-        return '<td class="' + (ok ? 'c' : '') + '"' + (ok ? ' onclick="aCeldaT(\'' + r.k + '\',' + j + ')"' : '') + '>' + l.map(function (z) {
-          return '<span class="ch' + (z.x.fuente === 'general' ? ' g' : '') + '" title="' + esc(z.c.nombre + ' · ' + z.x.txt) + '">' + esc(z.c.nombre.split(' ')[0]) + (r.k === 'otro' ? '<br>' + esc(z.x.entrada + '–' + z.x.salida) : '') + '</span>';
-        }).join('') + '</td>';
-      }).join('') + '</tr>';
-    }).join('') + '</table>';
-}
-function aHorTurno(h) {
-  if (!h.cols.length) return '<div class="card mu sm">Sin colaboradores en esta sucursal.</div>';
-  return '<div class="card" style="padding:10px">' + tablaTurno(h, true) +
-    '<p class="xs mu" style="margin:8px 2px 0">Toca una celda para poner a alguien en ese turno ese día. Punteado = sin planear (toma el turno general).</p>' +
-    '<div class="g2" style="margin-top:10px"><button class="btn sec sm" style="width:100%" onclick="aLlenar(\'copiar\')">Copiar semana pasada</button><button class="btn sec sm" style="width:100%" onclick="aLlenar(\'rotar\')">Rotar ⟳</button></div>' +
-    '<button class="btn" style="margin-top:8px" onclick="aPoster()">📷 Imagen para el grupo</button>' +
-    '<button class="btn sec" style="margin-top:8px" onclick="aAvisarSemana()">📨 Mandar a cada una su horario</button></div>';
-}
-function abrirSheet(fn) {
-  cerrarSheet();
-  var m = document.createElement('div'); m.className = 'modal'; m.id = 'hMod';
-  m.onclick = function (e) { if (e.target === m) cerrarSheet(); };
-  m.innerHTML = '<div class="sheet" id="hSheet"></div>';
-  document.body.appendChild(m); S.a.sheetFn = fn; fn();
-}
-function repintaSheet() { if ($('hSheet') && S.a.sheetFn) S.a.sheetFn(); }
-function aCeldaT(k, j) { S.a.ct = { k: k, j: j }; abrirSheet(aPintaCeldaT); }
-function aPintaCeldaT() {
-  var h = S.a.h, k = S.a.ct.k, j = S.a.ct.j, d = h.dias[j];
-  var t = h.turnos.filter(function (x) { return x.id === k; })[0];
-  var tit = k === 'descanso' ? 'Descanso' : t ? t.nombre + ' · ' + horasT(t) : k;
-  $('hSheet').innerHTML = '<div class="row"><div class="sp"><b style="font-size:18px">' + esc(d.et) + '</b><div class="sm mu">' + esc(tit) + '</div></div><button class="btn sec sm" onclick="cerrarSheet()">Listo</button></div>' +
-    '<p class="xs mu" style="margin:8px 0">Toca a quien quieras poner aquí. Se quita de donde estaba ese día. Si ya está aquí punteado, tócalo para dejarlo fijo.</p><div class="lst">' +
-    h.cols.map(function (c, i) {
-      var x = c.celdas[j], aqui = k === 'descanso' ? x.descanso && !x.permiso : !x.descanso && x.tipo !== 'otro' && x.turnoId === k;
-      var fijo = aqui && x.fuente !== 'general';
-      return '<div class="pp" style="cursor:pointer"' + (fijo ? '' : ' onclick="aAsignar(' + i + ')"') + '><b class="sp">' + esc(c.nombre) + '</b>' +
-        (fijo ? '<span class="pill p-ok">✓ Aquí</span>' : aqui ? '<span class="tagA">Punteado · toca para fijar</span>' : '<span class="xs mu">' + esc(x.descanso ? x.nombre : x.horas || '') + '</span>') + '</div>';
-    }).join('') + '</div>';
-}
-function aAsignar(i) {
-  var h = S.a.h, c = h.cols[i], k = S.a.ct.k, d = h.dias[S.a.ct.j], hd = S.a.hd[S.a.suc];
-  var plan = k === 'descanso' ? { tipo: 'descanso' } : { tipo: 'turno', turnoId: k, comidaModo: 'turno' };
-  var antes = JSON.stringify(hd.cambios);
-  cambiarLocal(hd, c.id, d.fecha, 'fecha', plan);
-  aPinta(); repintaSheet(); vibra('success');
-  S.a.pend = (S.a.pend || 0) + 1;
-  api('adm_dia', { colId: c.id, fecha: d.fecha, alcance: 'fecha', plan: plan, silencio: true }).then(function (r) {
-    S.a.pend--;
-    if (!r.ok) { hd.cambios = JSON.parse(antes); aPinta(); repintaSheet(); return alerta(r.error); }
-    if (r.hd && !S.a.pend) { S.a.hd[r.hd.suc] = r.hd; if (!$('hMod')) aPinta(); }
-  });
-}
-
-/* ───── llenar la semana con la anterior (copiar / rotar) ───── */
-function planDeHc(h) {
-  if (h.permiso) return null;
-  var v = { tipo: '', turnoId: '', entrada: '', salida: '', comidaModo: 'turno', comida: '', comidaMin: '' };
-  if (h.descanso) return Object.assign(v, { tipo: 'descanso' });
-  var otra = h.comidaModo === 'otra' && h.comidaMin > 0;
-  var cm = { comidaModo: otra ? 'otra' : h.comidaModo === 'sin' ? 'sin' : 'turno', comida: otra ? h.comida : '', comidaMin: otra ? String(h.comidaMin) : '' };
-  if (h.tipo === 'otro') return Object.assign(v, { tipo: 'otro', entrada: h.entrada, salida: h.salida }, cm, { comidaModo: otra ? 'otra' : 'sin' });
-  if (h.turnoId) return Object.assign(v, { tipo: 'turno', turnoId: h.turnoId }, cm);
-  return null;
-}
-/** Igual que llenarSemana_ del servidor: modifica hd. */
-function llenarLocal(hd, lunes, modo, orden) {
-  var origen = fechaMas(lunes, -7), fin = fechaMas(lunes, 6), ids = hd.cols.map(function (c) { return c.id; }), de = {}, por = {};
-  hd.cols.forEach(function (c) { de[c.id] = c.id; por[c.id] = c; });
-  if (modo === 'rotar') orden.forEach(function (id, k) { de[orden[(k + 1) % orden.length]] = id; });
-  var nuevas = [];
-  hd.cols.forEach(function (c) {
-    for (var i = 0; i < 7; i++) { var p = planDeHc(hDia(hd, por[de[c.id]], fechaMas(origen, i))); if (p) nuevas.push(Object.assign({ colId: c.id, fecha: fechaMas(lunes, i), nota: '' }, p)); }
-  });
-  hd.cambios = hd.cambios.filter(function (x) { return !(ids.indexOf(x.colId) >= 0 && x.fecha >= lunes && x.fecha <= fin); }).concat(nuevas);
-  return hd;
-}
-function aLlenar(modo) { S.a.ll = { modo: modo, orden: [] }; abrirSheet(aPintaLlenar); }
-function primerNom(id) { var c = S.a.hd[S.a.suc].cols.filter(function (x) { return x.id === id; })[0]; return c ? c.nombre.split(' ')[0] : ''; }
-function aPintaLlenar() {
-  var ll = S.a.ll, v = vistaH(), hd = S.a.hd[S.a.suc], h = S.a.h;
-  var ant = fechaMas(v.lunes, -7), rango = function (l) { return etDia(l) + ' – ' + etDia(fechaMas(l, 6)); };
-  var html = '<div class="row"><div class="sp"><b style="font-size:18px">Llenar ' + esc(rango(v.lunes)) + '</b><div class="sm mu">con la semana ' + esc(rango(ant)) + '</div></div><button class="btn sec sm" onclick="cerrarSheet()">Cancelar</button></div>' +
-    '<div class="seg" style="margin:12px 0"><button class="' + (ll.modo === 'copiar' ? 'on' : '') + '" onclick="S.a.ll.modo=\'copiar\';repintaSheet()">Copiar igual</button><button class="' + (ll.modo === 'rotar' ? 'on' : '') + '" onclick="S.a.ll.modo=\'rotar\';repintaSheet()">Rotar ⟳</button></div>';
-  if (ll.modo === 'rotar') {
-    html += '<p class="xs mu" style="margin:0 0 6px">Toca en orden a quienes rotan: lo que hacía la 1 lo hace la 2, lo de la 2 la 3… y lo de la última la 1. Las demás se quedan igual.</p><div class="lst">' +
-      h.cols.map(function (c) { var n = ll.orden.indexOf(c.id); return '<div class="rot" style="cursor:pointer" onclick="aOrden(\'' + c.id + '\')">' + (n >= 0 ? '<span class="ord">' + (n + 1) + '</span>' : '<span class="ord" style="background:#E4E2DC"></span>') + '<b class="sp">' + esc(c.nombre) + '</b>' + (n >= 0 ? '' : '<span class="xs mu">se queda igual</span>') + '</div>'; }).join('') + '</div>';
-    if (ll.orden.length >= 2) html += '<p class="sm b" style="margin:8px 0">' + ll.orden.concat([ll.orden[0]]).map(function (id) { return esc(primerNom(id)); }).join(' → ') + '</p>';
-  }
-  var listo = ll.modo === 'copiar' || ll.orden.length >= 2;
-  if (listo) {
-    var hd2 = llenarLocal(JSON.parse(JSON.stringify(hd)), v.lunes, ll.modo, ll.orden);
-    html += '<div class="xs b mu" style="margin:12px 0 6px">ASÍ QUEDA</div>' + tablaTurno(armarH(hd2, v.lunes, 'semana'), false);
-    if (h.hayCambios) html += '<div class="msg warn" style="font-size:13px;margin-top:10px">Esta semana ya tiene cambios: se reemplazan.</div>';
-    html += '<button class="btn" id="llBtn" style="margin-top:12px" onclick="aAplicarLlenar()">Aplicar a ' + esc(rango(v.lunes)) + '</button><p class="xs mu center">Después puedes mover a mano cualquier celda.</p>';
-  } else html += '<p class="xs mu center" style="margin-top:10px">Elige al menos 2 personas.</p>';
-  $('hSheet').innerHTML = html;
-}
-function aOrden(id) { var o = S.a.ll.orden, n = o.indexOf(id); if (n >= 0) o.splice(n, 1); else o.push(id); repintaSheet(); }
-function aAplicarLlenar() {
-  var ll = S.a.ll, v = vistaH(), suc = S.a.suc, hd = S.a.hd[suc], antes = JSON.stringify(hd.cambios);
-  llenarLocal(hd, v.lunes, ll.modo, ll.orden);
-  cerrarSheet(); aPinta();
-  api('adm_semana_llenar', { suc: suc, lunes: v.lunes, modo: ll.modo, orden: ll.orden }).then(function (r) {
-    if (!r.ok) { hd.cambios = JSON.parse(antes); aPinta(); return alerta(r.error); }
-    S.a.hd[suc] = r.hd; aPinta();
-    confirma('Listo. ¿Mandar a cada una su horario de esta semana por Telegram?').then(function (si) { if (si) aAvisarSemana(true); });
-  });
-}
-function aAvisarSemana(sinPreguntar) {
-  var v = vistaH(), go = function () {
-    api('adm_semana_avisar', { suc: S.a.suc, lunes: v.lunes }).then(function (r) { if (!r.ok) return alerta(r.error); alerta(r.n ? 'Enviado a ' + r.n + (r.n === 1 ? ' persona.' : ' personas.') : 'Nadie de esta sucursal tiene Telegram vinculado.'); });
-  };
-  if (sinPreguntar) return go();
-  confirma('¿Mandar a cada una su horario de ' + etDia(v.lunes) + ' – ' + etDia(fechaMas(v.lunes, 6)) + '?').then(function (ok) { if (ok) go(); });
-}
-
-/* ───── imagen del horario para el grupo ───── */
-var MESES_L = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-function rangoPoster(l) {
-  var f = fechaMas(l, 6), m1 = +l.slice(5, 7) - 1, m2 = +f.slice(5, 7) - 1;
-  return m1 === m2 ? +l.slice(8) + '–' + +f.slice(8) + ' ' + MESES_L[m1] : +l.slice(8) + ' ' + MESES_L[m1].slice(0, 3) + ' – ' + +f.slice(8) + ' ' + MESES_L[m2].slice(0, 3);
-}
-function sinCero(hm) { return String(hm).replace(/^0(\d)/, '$1'); }
-var PALETAS = {
-  calido: { n: 'Cálido', b: ['#7FA9A8', '#D9825E', '#F0BD6A', '#F3DAD3'], head: '#F6E3D3', row: '#F0BD6A' },
-  mar: { n: 'Mar', b: ['#2F6690', '#81C3D7', '#F2C14E', '#D6EAF4'], head: '#DCEBF5', row: '#A9D2EA' },
-  lavanda: { n: 'Lavanda', b: ['#8E7DBE', '#C6B7E2', '#F4A7B9', '#EFE8F8'], head: '#ECE6F6', row: '#D3C4F0' },
-  menta: { n: 'Menta', b: ['#3E8E7E', '#A8D5BA', '#F6C28B', '#E3F2EA'], head: '#E2F1E8', row: '#B5E2C8' }
-};
-function aColorSuc(k) {
-  $('sCol').value = k;
-  [].forEach.call(document.querySelectorAll('[data-col]'), function (b) { b.style.outline = b.getAttribute('data-col') === k ? '2.5px solid var(--tx)' : ''; });
-}
-function dibujaPoster(h, suc, completo, P) {
-  P = P || PALETAS[(sucSel() || {}).color] || PALETAS.calido;
-  var rows = filasTurno(h).filter(function (r) { return r.k === 'descanso' || r.celdas.some(function (l) { return l.length; }); });
-  var W = 1600, pad = 70, c0 = 210, cw = (W - 2 * pad - c0) / 7, top = 210, hh = 92, LH = 38;
-  var nom = function (z) { var p = z.c.nombre.trim().split(/\s+/); return (completo ? p.slice(0, 2).join(' ') : p[0]).toUpperCase(); };
-  var lineas = function (z, k) { return k === 'otro' ? [nom(z), sinCero(z.x.entrada) + '–' + sinCero(z.x.salida)] : [nom(z)]; };
-  var come = function (r) { return r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe; };
-  var etiq = function (r) { var l = r.k === 'descanso' || r.k === 'otro' || r.k === 'permiso' ? [r.et[0].toUpperCase()] : r.et.map(function (t) { return t.split('–').map(sinCero).join('–'); }); return come(r) ? l.concat(['🍔']) : l; };
-  var alto = rows.map(function (r) { var mx = 1; r.celdas.forEach(function (l) { var n = 0; l.forEach(function (z) { n += lineas(z, r.k).length; }); mx = Math.max(mx, n); }); return Math.max(104, 34 + mx * LH, 34 + etiq(r).length * LH); });
-  var H = top + hh + alto.reduce(function (a, b) { return a + b; }, 0) + 110;
-  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  var x = cv.getContext('2d');
-  x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, W, H);
-  var blob = function (cx, cy, r, col) { x.fillStyle = col; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); };
-  blob(-40, 120, 210, P.b[0]); blob(150, -70, 150, P.b[1]); blob(W + 30, 110, 230, P.b[1]); blob(W - 230, -50, 120, P.b[2]);
-  blob(-60, H - 60, 200, P.b[0]); blob(W + 40, H - 120, 260, P.b[3]); blob(430, H + 40, 130, P.b[2]);
-  x.fillStyle = '#121212'; x.textBaseline = 'middle';
-  var tit = 'HORARIO ' + String(suc).toUpperCase() + ' ' + rangoPoster(h.lunes), fs = 96;
-  do { x.font = '900 ' + fs + 'px "Arial Black", "Helvetica Neue", Arial, sans-serif'; fs -= 4; } while (x.measureText(tit).width > W - 2 * pad && fs > 30);
-  x.fillText(tit, pad, 112);
-  var dias = ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO', 'DOMINGO'];
-  var celda = function (cx, cy, w, hgt, fondo) { x.fillStyle = fondo; x.fillRect(cx, cy, w, hgt); x.strokeStyle = '#121212'; x.lineWidth = 4; x.strokeRect(cx, cy, w, hgt); };
-  var texto = function (ls, cx, cy, w, hgt, font) {
-    x.fillStyle = '#121212'; x.textAlign = 'center';
-    var y0 = cy + hgt / 2 - (ls.length - 1) * LH / 2;
-    ls.forEach(function (t, i) {
-      var size = Number(/(\d+)px/.exec(font)[1]);
-      x.font = font;
-      while (x.measureText(t).width > w - 14 && size > 14) { size -= 2; x.font = font.replace(/\d+px/, size + 'px'); }
-      x.fillText(t, cx + w / 2, y0 + i * LH);
-    });
-    x.textAlign = 'left';
-  };
-  celda(pad, top, c0, hh, P.head); texto(['HORA'], pad, top, c0, hh, '800 26px Arial, sans-serif');
-  dias.forEach(function (d, j) { celda(pad + c0 + j * cw, top, cw, hh, P.head); texto([d], pad + c0 + j * cw, top, cw, hh, '800 26px Arial, sans-serif'); });
-  var y = top + hh;
-  rows.forEach(function (r, i) {
-    var fondo = r.k === 'descanso' ? '#FFFFFF' : i % 2 === 0 ? P.row : '#FFFFFF';
-    celda(pad, y, c0, alto[i], P.head);
-    texto(etiq(r), pad, y, c0, alto[i], '800 30px Arial, sans-serif');
-    r.celdas.forEach(function (l, j) {
-      celda(pad + c0 + j * cw, y, cw, alto[i], fondo);
-      var ls = []; l.forEach(function (z) { ls = ls.concat(lineas(z, r.k)); });
-      if (ls.length) texto(ls, pad + c0 + j * cw, y, cw, alto[i], '800 29px Arial, sans-serif');
-    });
-    y += alto[i];
-  });
-  return cv.toDataURL('image/png');
-}
-function aPoster() { S.a.po = { completo: false }; abrirSheet(aPintaPoster); }
-function aPintaPoster() {
-  var po = S.a.po, h = S.a.h, suc = nomSuc(S.a.suc);
-  po.png = dibujaPoster(h, suc, po.completo);
-  $('hSheet').innerHTML = '<div class="row"><div class="sp"><b style="font-size:18px">Imagen de la semana</b><div class="sm mu">' + esc(suc) + ' · ' + esc(etDia(h.lunes) + ' – ' + etDia(fechaMas(h.lunes, 6))) + '</div></div><button class="btn sec sm" onclick="cerrarSheet()">Cerrar</button></div>' +
-    '<img id="poImg" src="' + po.png + '" style="width:100%;border-radius:10px;border:1px solid var(--ln);margin:12px 0">' +
-    '<div class="seg"><button class="' + (po.completo ? '' : 'on') + '" onclick="S.a.po.completo=false;repintaSheet()">Solo nombre</button><button class="' + (po.completo ? 'on' : '') + '" onclick="S.a.po.completo=true;repintaSheet()">Nombre y apellido</button></div>' +
-    '<button class="btn" id="waBtn" style="margin-top:12px;background:#25D366" onclick="aPosterWA()">Mandar por WhatsApp</button>' +
-    '<p class="xs mu center" style="margin:4px 0 0">Escoges WhatsApp y el grupo.</p>' +
-    '<button class="btn sec" style="margin-top:10px" onclick="aWATexto()">📝 WhatsApp en texto</button>' +
-    '<button class="btn sec" id="ptBtn" style="margin-top:8px" onclick="aPosterTienda()">👥 Mandar a las de ' + esc(suc) + ' por Telegram</button>' +
-    '<button class="btn sec" id="poBtn" style="margin-top:8px" onclick="aPosterEnviar()">📨 Mandármela al chat del bot</button>';
-}
-function nomPoster() { var h = S.a.h; return 'Horario ' + nomSuc(S.a.suc) + ' ' + rangoPoster(h.lunes).toLowerCase(); }
-/** Imagen a WhatsApp: menú de compartir del celular; si no existe, se descarga a la galería con Telegram. */
-function aPosterWA() {
-  var png = S.a.po.png, nombre = nomPoster() + '.png', file = null;
-  try {
-    var bin = atob(png.split(',')[1]), arr = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    file = new File([arr], nombre, { type: 'image/png' });
-  } catch (e) { }
-  if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file], title: nomPoster() }).catch(function (e) { if (e && e.name !== 'AbortError') aPosterDescargar(); });
-    return;
-  }
-  aPosterDescargar();
-}
-function aPosterDescargar() {
-  var b = $('waBtn'); if (b) { b.disabled = true; b.textContent = 'Preparando…'; }
-  api('adm_poster_url', { suc: S.a.suc, png: S.a.po.png, nombre: nomPoster() }, 60000).then(function (r) {
-    if (b) { b.disabled = false; b.textContent = 'Mandar por WhatsApp'; }
-    if (!r.ok) return alerta(r.error);
-    if (TG && TG.downloadFile && ver('8.0')) {
-      try {
-        TG.downloadFile({ url: r.url, file_name: r.nombre }, function (ok) { if (ok) alerta('Se guardó en tu celular. Abre WhatsApp, entra al grupo y adjúntala desde la galería.'); });
-        return;
-      } catch (e) { }
-    }
-    try { TG.openLink(r.url); } catch (e) { window.open(r.url, '_blank'); }
-  });
-}
-/** Horario en texto para WhatsApp: día por día, «turno: personas». */
-function textoWA(h, completo) {
-  var rows = filasTurno(h), cort = function (t) { return t.replace(/:00/g, '').replace(/^0/, '').replace(/–0/, '–').replace(/\/ 0/, '/ '); };
-  var nom = function (z) { var p = z.c.nombre.trim().split(/\s+/); return completo ? p.slice(0, 2).join(' ') : p[0]; };
-  var out = ['*HORARIO ' + nomSuc(S.a.suc).toUpperCase() + ' ' + rangoPoster(h.lunes) + '*'];
-  h.dias.forEach(function (d, j) {
-    var l = [];
-    rows.forEach(function (r) {
-      var z = r.celdas[j]; if (!z.length) return;
-      if (r.k === 'otro') z.forEach(function (q) { l.push(nom(q) + ': ' + cort(q.x.entrada + '–' + q.x.salida)); });
-      else if (r.k === 'descanso' || r.k === 'permiso') l.push((r.k === 'descanso' ? '💤 Descansa' : 'Permiso') + ': ' + z.map(nom).join(', '));
-      else l.push(cort(r.et.join(' / ')) + (r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe ? ' 🍔' : '') + ': ' + z.map(nom).join(', '));
-    });
-    out.push('', '*' + etDia(d.fecha) + '*'); out = out.concat(l.length ? l : ['—']);
-  });
-  return out.join('\n');
-}
-function aWATexto() {
-  var url = 'https://wa.me/?text=' + encodeURIComponent(textoWA(S.a.h, S.a.po.completo));
-  try { TG.openLink(url); } catch (e) { window.open(url, '_blank'); }
-}
-function aPosterTienda() {
-  var suc = S.a.suc, con = S.a.d.colaboradores.filter(function (c) { return c.sucursal === suc && c.tg; });
-  if (!con.length) return alerta('Nadie de ' + nomSuc(suc) + ' tiene su Telegram vinculado. Que abran el bot → Registrar → código ' + sucSel().codigoAlta + ' y las apruebas en Solicitudes.');
-  confirma('Se manda la imagen a ' + con.length + (con.length === 1 ? ' persona' : ' personas') + ' de ' + nomSuc(suc) + ' (' + con.map(function (c) { return c.nombre.split(' ')[0]; }).join(', ') + ') y una copia a ti. ¿Enviar?').then(function (ok) {
-    if (!ok) return;
-    var b = $('ptBtn'); b.disabled = true; b.textContent = 'Enviando…';
-    var h = S.a.h;
-    api('adm_poster', { suc: suc, tienda: true, png: S.a.po.png, caption: 'Horario ' + nomSuc(suc) + ' · ' + etDia(h.lunes) + ' – ' + etDia(fechaMas(h.lunes, 6)) }, 90000).then(function (r) {
-      if (!r.ok) { b.disabled = false; b.textContent = '👥 Mandar a las de ' + nomSuc(suc) + ' por Telegram'; return alerta(r.error); }
-      vibra('success'); cerrarSheet(); alerta('Listo: les llegó a ' + r.n + (r.n === 1 ? ' persona' : ' personas') + ' y a ti una copia.');
-    });
-  });
-}
-function aPosterEnviar() {
-  var b = $('poBtn'); b.disabled = true; b.textContent = 'Enviando…';
-  var h = S.a.h, suc = nomSuc(S.a.suc);
-  api('adm_poster', { suc: S.a.suc, png: S.a.po.png, caption: 'Horario ' + suc + ' · ' + etDia(h.lunes) + ' – ' + etDia(fechaMas(h.lunes, 6)) }, 60000).then(function (r) {
-    if (!r.ok) { b.disabled = false; b.textContent = '📨 Mandármela al chat del bot'; return alerta(r.error); }
-    vibra('success'); cerrarSheet(); alerta('Listo: te llegó al chat del bot. Reenvíala al grupo.');
-  });
-}
-
-function aTurnosV() {
-  var h = S.a.h, t = S.a.tEd, suc = nomSuc(h.suc);
-  var orden = h.turnos.slice().sort(function (a, b) { return (b.usa - a.usa) || a.entrada.localeCompare(b.entrada); });
-  var out = '<div class="card"><h2 style="margin-bottom:2px">Turnos</h2><p class="xs mu" style="margin:0 0 6px">Catálogo para todas las sucursales. Marca los que usa ' + esc(suc) + '.</p><div class="lst">' + orden.map(function (x) {
-    var k = PAL[x.color % PAL.length];
-    return '<div style="' + (x.usa ? '' : 'opacity:.55') + '"><button class="av" style="width:34px;height:34px;border-radius:10px;background:' + (x.usa ? '#17171A' : '#fff') + ';color:' + (x.usa ? '#fff' : 'var(--mu)') + ';border:2px solid ' + (x.usa ? '#17171A' : 'var(--ln)') + '" onclick="aTurnoUsar(\'' + x.id + '\',' + (x.usa ? 'false' : 'true') + ')" title="Usar en ' + esc(suc) + '">' + (x.usa ? '✓' : '') + '</button>' +
-      '<span style="width:30px;height:30px;border-radius:9px;background:' + k[0] + ';color:' + k[1] + ';display:flex;align-items:center;justify-content:center;font-weight:800;flex:none">' + esc(x.letra) + '</span>' +
-      '<div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.general ? ' <span class="pill p-ok">General</span>' : '') +
-      '<div class="xs mu">' + esc(horasT(x)) + (x.corteDe ? ' · <b>cortado</b> · regreso: ' + (x.corteTol !== '' && x.corteTol != null ? esc(x.corteTol) : esc(h.tolerancia)) + ' min' + (x.corteRet === 'no' ? ', sin retardo' : '') : Number(x.comidaMin) ? (x.comida ? ' · 🍔 comida ' + esc(x.comida) : ' · 🍔 comida libre') + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
-      (x.usadoEn.length ? '<div class="xs mu">Usan: ' + esc(x.usadoEn.join(', ')) + '</div>' : '<div class="xs mu">Ninguna sucursal lo usa</div>') +
-      (x.usa && !x.general ? '<a href="#" class="xs" style="color:var(--ac);font-weight:800" onclick="aTurnoGeneral(\'' + x.id + '\');return false">Hacer general de ' + esc(suc) + '</a>' : '') + '</div>' +
-      '<button class="btn sec sm" onclick="aTurnoEd(\'' + x.id + '\')">Editar</button></div>';
-  }).join('') + '</div>';
-  if (t) {
-    out += '<div style="border-top:1px solid var(--ln);margin-top:8px;padding-top:12px"><b>' + (t.id ? 'Editar ' + esc(t.nombre) : 'Nuevo turno') + '</b>' +
-      (t.id && t.usadoEn && t.usadoEn.length > 1 ? '<div class="msg warn" style="font-size:13px">Lo usan ' + esc(t.usadoEn.join(' y ')) + ': el cambio aplica en todas.</div>' : '') +
-      '<div class="g2" style="margin-top:8px"><div class="fld"><label>Nombre</label><input id="tNom" value="' + esc(t.nombre || '') + '" placeholder="Vespertino"></div><div class="fld"><label>Letra</label><input id="tLet" maxlength="1" value="' + esc(t.letra || '') + '" placeholder="V"></div></div>' +
-      '<div class="seg" style="margin-bottom:10px"><button class="' + (t.cortado ? '' : 'on') + '" onclick="aTurnoTipo(false)">Corrido</button><button class="' + (t.cortado ? 'on' : '') + '" onclick="aTurnoTipo(true)">Cortado (sale y regresa)</button></div>' +
-      (t.cortado
-        ? '<div class="xs b mu" style="margin-bottom:4px">BLOQUE 1</div><div class="g2"><div class="fld"><label>Entrada</label><input id="tEnt" type="time" value="' + esc(t.entrada || '') + '"></div><div class="fld"><label>Sale al corte</label><input id="tCD" type="time" value="' + esc(t.corteDe || '') + '"></div></div>' +
-          '<div class="xs b mu" style="margin-bottom:4px">BLOQUE 2</div><div class="g2"><div class="fld"><label>Regresa</label><input id="tCA" type="time" value="' + esc(t.corteA || '') + '"></div><div class="fld"><label>Salida</label><input id="tSal" type="time" value="' + esc(t.salida || '') + '"></div></div>' +
-          '<div class="xs b mu" style="margin-bottom:4px">REGRESO DEL CORTE</div><div class="g2"><div class="fld"><label>Tolerancia (min)</label><input id="tCTol" inputmode="numeric" value="' + esc(t.corteTol || '') + '" placeholder="' + esc(h.tolerancia) + ' (sucursal)"></div>' +
-          '<div class="fld"><label>Avisarme a los (min)</label><input id="tCAv" inputmode="numeric" value="' + esc(t.corteAviso || '') + '" placeholder="' + (numO(t.corteTol, numO(h.tolerancia, 10)) + 10) + '"></div></div>' +
-          '<div class="fld"><label>¿Llegar tarde del corte cuenta retardo?</label><select id="tCRet"><option value="si">Sí, cuenta retardo</option><option value="no"' + (t.corteRet === 'no' ? ' selected' : '') + '>No cuenta (solo queda la nota)</option></select></div>' +
-          '<p class="xs mu" style="margin:0 0 10px">Entre bloques sale de la tienda: no lleva comida aparte. Registra 4 veces: entrada, salida al corte, regreso y salida.</p>'
-        : '<div class="g2"><div class="fld"><label>Entrada</label><input id="tEnt" type="time" value="' + esc(t.entrada || '') + '"></div><div class="fld"><label>Salida</label><input id="tSal" type="time" value="' + esc(t.salida || '') + '"></div></div>' +
-          '<div class="fld"><label>Comida</label><select id="tCc" onchange="$(\'tComBox\').className=this.value===\'si\'?\'g2\':\'hide\';$(\'tComHint\').className=this.value===\'si\'?\'xs mu\':\'hide\'"><option value="si"' + (Number(t.comidaMin) ? ' selected' : '') + '>Con comida</option><option value="no"' + (Number(t.comidaMin) ? '' : ' selected') + '>Sin comida (entran ya comidas)</option></select></div>' +
-          '<div id="tComBox" class="' + (Number(t.comidaMin) ? 'g2' : 'hide') + '"><div class="fld"><label>Minutos</label><input id="tCmin" inputmode="numeric" value="' + esc(Number(t.comidaMin) ? t.comidaMin : '') + '" placeholder="60"></div><div class="fld"><label>Hora (opcional)</label><input id="tCom" type="time" value="' + esc(t.comida || '') + '"></div></div><p id="tComHint" class="' + (Number(t.comidaMin) ? 'xs mu' : 'hide') + '" style="margin:-4px 0 10px">Sin hora = comida libre: sale cuando quiera y tiene esos minutos.</p>') +
-      (t.id ? '' : '<p class="xs mu" style="margin:0 0 10px">Se marcará como usado en ' + esc(suc) + '.</p>') +
-      '<div class="g2"><button class="btn" onclick="aTurnoGuardar()">Guardar</button><button class="btn sec" onclick="S.a.tEd=null;aPinta()">Cancelar</button></div>' +
-      (t.id ? '<button class="btn sec" style="margin-top:8px;color:var(--bad)" onclick="aTurnoBorrar()">Borrar del catálogo</button>' : '') + '</div>';
-  } else out += '<button class="btn sec" style="margin-top:8px" onclick="aTurnoEd(\'\')">+ Nuevo turno</button>';
-  out += '<p class="xs mu">Tolerancia de ' + esc(suc) + ': ' + esc(h.tolerancia) + ' min (se cambia en «Sucursal»).</p></div>';
-  return out;
-}
-function aTurnoEd(id) {
-  S.a.tEd = id ? Object.assign({}, S.a.h.turnos.filter(function (t) { return t.id === id; })[0]) : { comidaMin: '60' };
-  S.a.tEd.cortado = !!S.a.tEd.corteDe; aPinta();
-}
-/** Pasa lo escrito en el editor de turno a S.a.tEd (para no perderlo al cambiar Corrido/Cortado). */
-function leerTurnoEd() {
-  var t = S.a.tEd, m = { tNom: 'nombre', tLet: 'letra', tEnt: 'entrada', tSal: 'salida', tCom: 'comida', tCmin: 'comidaMin', tCD: 'corteDe', tCA: 'corteA', tCTol: 'corteTol', tCAv: 'corteAviso', tCRet: 'corteRet' };
-  Object.keys(m).forEach(function (k) { var el = $(k); if (el) t[m[k]] = el.value; });
-  var cc = $('tCc'); if (cc && cc.value === 'no') t.comidaMin = '0';
-  return t;
-}
-function aTurnoTipo(c) { leerTurnoEd().cortado = c; aPinta(); }
-function aTurnoGuardar() {
-  var t = leerTurnoEd(), h = S.a.h;
-  var go = function () {
-    api('adm_turno', { id: t.id || '', suc: h.suc, nombre: t.nombre, letra: t.letra, entrada: t.entrada, salida: t.salida,
-      conComida: !t.cortado && Number(t.comidaMin) > 0, comida: t.comida, comidaMin: t.comidaMin,
-      cortado: !!t.cortado, corteDe: t.corteDe, corteA: t.corteA, corteTol: t.corteTol, corteAviso: t.corteAviso, corteRet: t.corteRet })
-      .then(function (r) { if (r.ok) { S.a.tEd = null; var mio = r.hd; S.a.hd = {}; if (mio) S.a.hd[mio.suc] = mio; } aRecH(r); });
-  };
-  if (t.id && t.usadoEn && t.usadoEn.length > 1) confirma('Este turno lo usan ' + t.usadoEn.join(' y ') + '. ¿Cambiarlo en todas?').then(function (ok) { if (ok) go(); });
-  else go();
-}
-function aTurnoUsar(id, usar) {
-  var hd = S.a.hd[S.a.suc], t = hd.catalogo.filter(function (x) { return x.id === id; })[0];
-  if (t && usar) { t.usa = true; aPinta(); }
-  api('adm_turno_usar', { id: id, suc: S.a.suc, usar: usar }).then(function (r) { if (!r.ok && t && usar) t.usa = false; aRecH(r.ok ? r : (aPinta(), r)); });
-}
-function aTurnoGeneral(id) { var hd = S.a.hd[S.a.suc], g = hd.general; hd.general = id; aPinta(); api('adm_turno_usar', { id: id, suc: S.a.suc, general: true }).then(function (r) { if (!r.ok) hd.general = g; aRecH(r.ok ? r : (aPinta(), r)); }); }
-function aTurnoBorrar() {
-  var t = S.a.tEd;
-  confirma('¿Borrar ' + t.nombre + ' del catálogo? Quien lo tenga pasará al turno general de su sucursal.').then(function (ok) { if (ok) api('adm_turno_borrar', { id: t.id, suc: S.a.suc }).then(function (r) { if (r.ok) { S.a.tEd = null; S.a.hd = {}; if (r.hd) S.a.hd[r.hd.suc] = r.hd; } aRecH(r); }); });
-}
-
-iniciar();
-</script>
-</body>
-</html>
+  else if (p.tipo === 'turno') t = usados.filter(function 
