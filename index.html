@@ -1447,7 +1447,7 @@ function tablaTurno(h, clic) {
   var rows = filasTurno(h);
   return '<table class="ht"><tr><th style="width:44px">Turno</th>' + h.dias.map(function (d) { var p = d.et.split(' '); return '<th class="' + (d.hoy ? 'hoy' : '') + '">' + esc(p[0]) + (p[1] ? '<br>' + esc(p[1]) : '') + '</th>'; }).join('') + '</tr>' +
     rows.map(function (r) {
-      return '<tr class="' + (r.cor ? 'cor' : r.k === 'descanso' || r.k === 'permiso' ? 'dsc' : '') + '"><td class="et">' + (r.t ? r.et.map(function (t) { return esc(t.replace(/:00/g, '').replace(/^0/, '').replace(/–0/, '–')); }) : [r.k === 'descanso' ? 'Desc.' : esc(r.et[0])]).join('<br>') + '</td>' + r.celdas.map(function (l, j) {
+      return '<tr class="' + (r.cor ? 'cor' : r.k === 'descanso' || r.k === 'permiso' ? 'dsc' : '') + '"><td class="et">' + (r.t ? r.et.map(function (t) { return esc(t.replace(/:00/g, '').replace(/^0/, '').replace(/–0/, '–')); }) : [r.k === 'descanso' ? 'Desc.' : esc(r.et[0])]).join('<br>') + (r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe ? '<div title="Con comida" style="font-size:13px;line-height:1.3">🍔</div>' : '') + '</td>' + r.celdas.map(function (l, j) {
         var ok = clic && r.k !== 'otro' && r.k !== 'permiso';
         return '<td class="' + (ok ? 'c' : '') + '"' + (ok ? ' onclick="aCeldaT(\'' + r.k + '\',' + j + ')"' : '') + '>' + l.map(function (z) {
           return '<span class="ch' + (z.x.fuente === 'general' ? ' g' : '') + '" title="' + esc(z.c.nombre + ' · ' + z.x.txt) + '">' + esc(z.c.nombre.split(' ')[0]) + (r.k === 'otro' ? '<br>' + esc(z.x.entrada + '–' + z.x.salida) : '') + '</span>';
@@ -1625,6 +1625,7 @@ function aPintaPoster() {
     '<button class="btn" id="waBtn" style="margin-top:12px;background:#25D366" onclick="aPosterWA()">Mandar por WhatsApp</button>' +
     '<p class="xs mu center" style="margin:4px 0 0">Escoges WhatsApp y el grupo.</p>' +
     '<button class="btn sec" style="margin-top:10px" onclick="aWATexto()">📝 WhatsApp en texto</button>' +
+    '<button class="btn sec" id="ptBtn" style="margin-top:8px" onclick="aPosterTienda()">👥 Mandar a las de ' + esc(suc) + ' por Telegram</button>' +
     '<button class="btn sec" id="poBtn" style="margin-top:8px" onclick="aPosterEnviar()">📨 Mandármela al chat del bot</button>';
 }
 function nomPoster() { var h = S.a.h; return 'Horario ' + nomSuc(S.a.suc) + ' ' + rangoPoster(h.lunes).toLowerCase(); }
@@ -1677,6 +1678,19 @@ function aWATexto() {
   var url = 'https://wa.me/?text=' + encodeURIComponent(textoWA(S.a.h, S.a.po.completo));
   try { TG.openLink(url); } catch (e) { window.open(url, '_blank'); }
 }
+function aPosterTienda() {
+  var suc = S.a.suc, con = S.a.d.colaboradores.filter(function (c) { return c.sucursal === suc && c.tg; });
+  if (!con.length) return alerta('Nadie de ' + nomSuc(suc) + ' tiene su Telegram vinculado. Que abran el bot → Registrar → código ' + sucSel().codigoAlta + ' y las apruebas en Solicitudes.');
+  confirma('Se manda la imagen a ' + con.length + (con.length === 1 ? ' persona' : ' personas') + ' de ' + nomSuc(suc) + ' (' + con.map(function (c) { return c.nombre.split(' ')[0]; }).join(', ') + ') y una copia a ti. ¿Enviar?').then(function (ok) {
+    if (!ok) return;
+    var b = $('ptBtn'); b.disabled = true; b.textContent = 'Enviando…';
+    var h = S.a.h;
+    api('adm_poster', { suc: suc, tienda: true, png: S.a.po.png, caption: 'Horario ' + nomSuc(suc) + ' · ' + etDia(h.lunes) + ' – ' + etDia(fechaMas(h.lunes, 6)) }, 90000).then(function (r) {
+      if (!r.ok) { b.disabled = false; b.textContent = '👥 Mandar a las de ' + nomSuc(suc) + ' por Telegram'; return alerta(r.error); }
+      vibra('success'); cerrarSheet(); alerta('Listo: les llegó a ' + r.n + (r.n === 1 ? ' persona' : ' personas') + ' y a ti una copia.');
+    });
+  });
+}
 function aPosterEnviar() {
   var b = $('poBtn'); b.disabled = true; b.textContent = 'Enviando…';
   var h = S.a.h, suc = nomSuc(S.a.suc);
@@ -1694,7 +1708,7 @@ function aTurnosV() {
     return '<div style="' + (x.usa ? '' : 'opacity:.55') + '"><button class="av" style="width:34px;height:34px;border-radius:10px;background:' + (x.usa ? '#17171A' : '#fff') + ';color:' + (x.usa ? '#fff' : 'var(--mu)') + ';border:2px solid ' + (x.usa ? '#17171A' : 'var(--ln)') + '" onclick="aTurnoUsar(\'' + x.id + '\',' + (x.usa ? 'false' : 'true') + ')" title="Usar en ' + esc(suc) + '">' + (x.usa ? '✓' : '') + '</button>' +
       '<span style="width:30px;height:30px;border-radius:9px;background:' + k[0] + ';color:' + k[1] + ';display:flex;align-items:center;justify-content:center;font-weight:800;flex:none">' + esc(x.letra) + '</span>' +
       '<div class="sp"><b>' + esc(x.nombre) + '</b>' + (x.general ? ' <span class="pill p-ok">General</span>' : '') +
-      '<div class="xs mu">' + esc(horasT(x)) + (x.corteDe ? ' · <b>cortado</b> · regreso: ' + (x.corteTol !== '' && x.corteTol != null ? esc(x.corteTol) : esc(h.tolerancia)) + ' min' + (x.corteRet === 'no' ? ', sin retardo' : '') : Number(x.comidaMin) ? (x.comida ? ' · comida ' + esc(x.comida) : ' · comida libre') + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
+      '<div class="xs mu">' + esc(horasT(x)) + (x.corteDe ? ' · <b>cortado</b> · regreso: ' + (x.corteTol !== '' && x.corteTol != null ? esc(x.corteTol) : esc(h.tolerancia)) + ' min' + (x.corteRet === 'no' ? ', sin retardo' : '') : Number(x.comidaMin) ? (x.comida ? ' · 🍔 comida ' + esc(x.comida) : ' · 🍔 comida libre') + ' (' + esc(x.comidaMin) + ' min)' : ' · sin comida') + '</div>' +
       (x.usadoEn.length ? '<div class="xs mu">Usan: ' + esc(x.usadoEn.join(', ')) + '</div>' : '<div class="xs mu">Ninguna sucursal lo usa</div>') +
       (x.usa && !x.general ? '<a href="#" class="xs" style="color:var(--ac);font-weight:800" onclick="aTurnoGeneral(\'' + x.id + '\');return false">Hacer general de ' + esc(suc) + '</a>' : '') + '</div>' +
       '<button class="btn sec sm" onclick="aTurnoEd(\'' + x.id + '\')">Editar</button></div>';
