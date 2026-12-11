@@ -30,7 +30,11 @@ h1{font-size:22px;margin:0} h2{font-size:17px;margin:0 0 10px}
 .fld{margin-bottom:10px} .fld label{display:block;font-size:12px;font-weight:800;color:var(--mu);margin-bottom:4px}
 .fld input,.fld select{width:100%;padding:11px 12px;border:1px solid var(--ln);border-radius:11px;background:#fff}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px} .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
-.hdrA{margin:-16px -16px 12px;padding:18px 16px 16px;background:linear-gradient(135deg,#1B1B1F 0%,#3A2416 100%);color:#fff;border-radius:0 0 22px 22px}
+.hdrA{margin:-16px -16px 12px;padding:18px 16px 16px;background:linear-gradient(135deg,#1B1B1F 0%,#3A2416 100%);color:#fff}
+.selSuc{width:100%;display:flex;align-items:center;gap:9px;background:#fff;border:1.5px solid #C2410C;border-radius:14px;padding:11px 14px;font-weight:800;font-size:16px;margin-bottom:12px;color:var(--tx)}
+.selSuc i{width:11px;height:11px;border-radius:6px;display:inline-block;flex:none} .selSuc em{font-style:normal;color:#C2410C;font-size:13px;margin-left:auto}
+.gSuc{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:12px} .gSuc button{padding:10px 4px;border-radius:12px;background:#fff;border:1.5px solid #E6E3DC;font-weight:800;font-size:12.5px;color:var(--tx);line-height:1.2}
+.gSuc button.on{border-color:#C2410C;color:#C2410C;background:#FFF4EC} .gSuc button i{width:8px;height:8px;border-radius:4px;display:inline-block;margin-right:5px}
 .hdrA .lb{color:#F5B48A;font-weight:800;font-size:11.5px;letter-spacing:.06em} .hdrA h1{font-size:26px;color:#fff;margin-top:2px}
 .hdrA .rf{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.12);color:#fff;font-size:18px;border:0}
 .tabsA{display:grid;gap:4px;margin-bottom:12px} .tabsA button{padding:7px 1px 6px;border-radius:12px;background:transparent;font-weight:800;font-size:10.5px;color:var(--mu);position:relative;line-height:1.2;border:0}
@@ -684,7 +688,15 @@ function aRec(r) { if (r.ok && r.datos) { S.a.d = r.datos; aPinta(); } else if (
 function alerta(t) { try { TG.showAlert(t); } catch (e) { alert(t); } }
 function confirma(t) { return new Promise(function (ok) { try { TG.showConfirm(t, ok); } catch (e) { ok(confirm(t)); } }); }
 function aTab(t) { S.a.tab = t; if (t !== 'hoy' && t !== 'sol' && t !== 'extra' && S.a.suc === '*') S.a.suc = (S.a.d.sucursales[0] || {}).id; aPinta(); }
-function aSuc(s) { S.a.suc = s; S.a.tEd = null; aPinta(); }
+function aSuc(s) { S.a.suc = s; S.a.tEd = null; cerrarSheet(); aPinta(); }
+/** Con muchas sucursales: un botón abre la cuadrícula para elegir. */
+function aElegirSuc() { abrirSheet(aPintaElegirSuc); }
+function aPintaElegirSuc() {
+  var d = S.a.d, l = d.sucursales.slice().sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
+  $('hSheet').innerHTML = '<div class="row"><b style="font-size:18px" class="sp">Elige sucursal</b><button class="btn sec sm" onclick="cerrarSheet()">Cerrar</button></div>' +
+    '<div class="gSuc">' + (S.a.tab === 'hoy' ? '<button class="' + (S.a.suc === '*' ? 'on' : '') + '" onclick="aSuc(\'*\')">Todas</button>' : '') +
+    l.map(function (x) { var P = PALETAS[x.color] || PALETAS.calido; return '<button class="' + (S.a.suc === x.id ? 'on' : '') + '" onclick="aSuc(\'' + x.id + '\')"><i style="background:' + P.dot + '"></i>' + esc(x.nombre) + '</button>'; }).join('') + '</div>';
+}
 function aRecargar() { S.a.hd = {}; api('adm_datos').then(function (r) { aRec(r); if (r.ok) precargarHorarios(); }); }
 function sucSel() { return S.a.d.sucursales.filter(function (s) { return s.id === S.a.suc; })[0] || {}; }
 function nomSuc(id) { var s = S.a.d.sucursales.filter(function (x) { return x.id === id; })[0]; return s ? s.nombre : id; }
@@ -701,7 +713,10 @@ function aPinta() {
     var chips = d.sucursales.map(function (s) { var P = PALETAS[s.color] || PALETAS.calido; return '<button class="' + (S.a.suc === s.id ? 'on' : '') + '" onclick="aSuc(\'' + s.id + '\')"><i style="background:' + P.dot + '"></i>' + esc(s.nombre) + '</button>'; });
     if (t === 'hoy' && d.sucursales.length > 1) chips.unshift('<button class="' + (S.a.suc === '*' ? 'on' : '') + '" onclick="aSuc(\'*\')">Todas</button>');
     if (S.a.suc === '*' && t !== 'hoy') S.a.suc = (d.sucursales[0] || {}).id;
-    h += '<div class="chips" style="overflow-x:auto;flex-wrap:nowrap">' + chips.join('') + '</div>';
+    if (d.sucursales.length > 4) {
+      var sa = S.a.suc === '*' ? null : sucSel(), Pa = sa ? (PALETAS[sa.color] || PALETAS.calido) : null;
+      h += '<button class="selSuc" id="sucSel" onclick="aElegirSuc()">' + (Pa ? '<i style="background:' + Pa.dot + '"></i>' + esc(sa.nombre) : '🏬 Todas las sucursales') + '<em>Cambiar ▾</em></button>';
+    } else h += '<div class="chips" style="flex-wrap:wrap">' + chips.join('') + '</div>';
   }
   if (!d.sucursales.length) h += '<div class="card center mu">No tienes sucursales asignadas.</div>';
   else h += ({ hoy: S.a.suc === '*' ? aTodas : aHoy, hor: aHor, per: aPer, sol: aSol, extra: aExtra, suc: aSucV })[t]();
