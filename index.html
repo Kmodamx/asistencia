@@ -62,6 +62,13 @@ h1{font-size:22px;margin:0} h2{font-size:17px;margin:0 0 10px}
 .paso i{width:24px;height:24px;border-radius:12px;background:#E4E2DC;color:#fff;font-style:normal;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex:none}
 .paso.ok i{background:var(--ok)} .paso.now i{background:var(--blue)} .paso.now b{color:var(--blue)}
 .barc{position:relative;height:10px;border-radius:5px;background:#EFEDE7;margin:10px 0 2px} .barc i{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--blue)}
+.spn{display:inline-block;flex:none;width:13px;height:13px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;margin-right:6px;vertical-align:-2px;animation:gira .8s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+.ck{width:24px;height:24px;border-radius:12px;border:2px solid #D6D3CB;color:var(--mu);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.ck.y{background:var(--ok);border-color:var(--ok);color:#fff}
+.chk{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--ln);font-size:14px} .chk:first-of-type{border-top:0}
+.prog{height:8px;border-radius:4px;background:#EFEDE7;margin:6px 0 4px;overflow:hidden} .prog i{display:block;height:100%;background:var(--ok);border-radius:4px}
+.tagA{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:10px;background:#FEF3C7;color:#92400E;white-space:nowrap}
 .ord{width:22px;height:22px;border-radius:11px;background:var(--tx);color:#fff;font-weight:800;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .av{width:46px;height:46px;border-radius:23px;flex:none;object-fit:cover;background:#EAE8E2;color:var(--mu);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;border:0;padding:0;overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
@@ -999,7 +1006,7 @@ function aExt(id, e) { api('adm_extra', { id: id, estado: e }).then(aRec); }
 function aSucV() {
   var s = sucSel();
   var tieneUb = s.lat && s.lng;
-  return '<div class="card"><h2>Reglas de ' + esc(s.nombre) + '</h2>' +
+  return arranqueV(s) + '<div class="card"><h2>Reglas de ' + esc(s.nombre) + '</h2>' +
     '<div class="g3"><div class="fld"><label>Tolerancia (min)</label><input id="sTol" inputmode="numeric" value="' + esc(s.tolerancia) + '"></div>' +
     '<div class="fld"><label>Geocerca (m)</label><input id="sRad" inputmode="numeric" value="' + esc(s.radio) + '"></div>' +
     '<div class="fld"><label>Cerca del kiosko (m)</label><input id="sMar" inputmode="numeric" value="' + esc(s.margen) + '"></div></div>' +
@@ -1014,21 +1021,86 @@ function aSucV() {
     '<div class="card"><h2>Kiosko</h2><p class="sm">' + (s.kiosko ? 'Vinculado: <b>' + esc(s.kiosko) + '</b>' : 'Sin kiosko. En el celular de la tienda abre el bot, toca «Registrar», escribe el código de la sucursal y elige «Soy el celular de la tienda».') + '</p>' +
     (s.kiosko ? '<button class="btn sec" onclick="aQuitarK()">Quitar kiosko</button>' : '') + '</div>' + aVivoSinAltaV() + aMigV();
 }
+/** Pasos para arrancar una sucursal; se palomean solos. */
+function pasosSuc(s) {
+  var cols = S.a.d.colaboradores.filter(function (c) { return c.sucursal === s.id; }), sinNip = cols.filter(function (c) { return !c.nip; }).length;
+  return [
+    { ok: cols.length > 0, t: 'Personal', d: cols.length ? cols.length + (s.vivo ? ' del DBF' : '') : 'agrégalas en Personal', b: cols.length ? '' : 'Personal', go: 'per' },
+    { ok: !!s.plan, t: 'Turnos y semana', d: s.plan ? '' : 'arma la semana en «Por turno»', b: 'Horarios', go: 'hor' },
+    { ok: cols.length > 0 && !sinNip, t: 'NIPs y hoja', d: sinNip ? sinNip + ' sin NIP' : cols.length ? '' : '', b: 'Personal', go: 'per' },
+    { ok: !!(s.lat && s.lng), t: 'Ubicación de la tienda', d: 'estando en la tienda', b: 'Tomar', go: 'ub' },
+    { ok: !!s.kiosko, t: 'Kiosko', d: 'código ' + s.codigoAlta, b: 'Cómo', go: 'kio' }
+  ];
+}
+function arranqueV(s) {
+  var p = pasosSuc(s), n = p.filter(function (x) { return x.ok; }).length;
+  if (n === p.length && s.arranque) return '';
+  return '<div class="card"><div class="row"><h2 class="sp" style="margin:0">Para arrancar ' + esc(s.nombre) + '</h2><b class="sm" style="color:' + (n === p.length ? 'var(--ok)' : 'var(--mu)') + '">' + n + ' de ' + p.length + '</b></div>' +
+    '<div class="prog"><i style="width:' + Math.round(n / p.length * 100) + '%"></i></div>' +
+    p.map(function (x, i) {
+      return '<div class="chk"><span class="ck' + (x.ok ? ' y' : '') + '">' + (x.ok ? '✓' : i + 1) + '</span><span class="sp">' + esc(x.t) + (x.d ? ' <span class="xs mu">· ' + esc(x.d) + '</span>' : '') + '</span>' +
+        (!x.ok && x.b ? '<button class="btn sec sm" onclick="aIrPaso(\'' + x.go + '\')">' + esc(x.b) + '</button>' : '') + '</div>';
+    }).join('') +
+    '<p class="xs mu" style="margin:8px 0 0">' + (n === p.length ? '✓ Todo listo. Pon la fecha de «Arranca en Telegram» en las reglas: desde ese día cuentan retardos y avisos.' : 'Cuando todo esté ✓ pon la fecha de arranque: desde ese día cuentan retardos y avisos.') + '</p></div>';
+}
+function aIrPaso(go) {
+  cerrarSheet();
+  if (go === 'ub') return aUbicarDesdePaso();
+  if (go === 'kio') return alerta('En el celular de la tienda: abre el bot → «Registrar» → escribe el código ' + sucSel().codigoAlta + ' → elige «Soy el celular de la tienda». Luego apruébalo en Solicitudes.');
+  aTab(go);
+  window.scrollTo(0, 0);
+}
+function aUbicarDesdePaso() { if (S.a.tab !== 'suc') aTab('suc'); setTimeout(function () { var e = $('ubMsg'); if (e) e.scrollIntoView({ block: 'center' }); aUbicar(); }, 50); }
 function aVivoSinAltaV() {
-  var l = S.a.d.vivoSinAlta || [];
+  var l = S.a.d.vivoSinAlta || [], cr = S.a.creando;
   return '<div class="card"><h2>Agregar sucursal</h2>' +
     (l.length ? '<p class="sm b" style="margin:0 0 4px">Con datos en vivo (su personal llega del DBF)</p><div class="lst">' +
-      l.map(function (x) { return '<div><b class="sp">' + esc(x.nombre) + '</b><button class="btn sec sm" onclick="aSucVivo(\'' + x.code + '\')">Dar de alta</button></div>'; }).join('') + '</div>' : '') +
+      l.map(function (x) {
+        var yo = cr === x.code;
+        return '<div><b class="sp">' + esc(x.nombre) + '</b><button class="btn ' + (yo ? '' : 'sec ') + 'sm" style="white-space:nowrap;display:inline-flex;align-items:center;width:auto' + (yo ? ';opacity:1' : '') + '" ' + (cr ? 'disabled' : '') + ' onclick="aSucVivo(\'' + x.code + '\')">' + (yo ? '<span class="spn"></span>Leyendo DBF…' : 'Dar de alta') + '</button></div>';
+      }).join('') + '</div>' : '') +
+    (cr ? '<div class="msg warn" style="font-size:13px;margin-top:8px">Creando la sucursal y trayendo su personal del DBF. Tarda unos segundos; no toques otra.</div>' : '') +
     '<p class="sm b" style="margin:12px 0 4px">Sin datos en vivo (personal a mano)</p>' +
-    '<div class="row"><input id="snNom" placeholder="Ej. Fco Montejo" style="flex:1;padding:11px 12px;border:1px solid var(--ln);border-radius:11px"><button class="btn sm" onclick="aSucNueva()">Agregar</button></div>' +
+    '<div class="row"><input id="snNom" placeholder="Ej. Fco Montejo" style="flex:1;min-width:0;padding:11px 12px;border:1px solid var(--ln);border-radius:11px"' + (cr ? ' disabled' : '') + '><button class="btn sm" style="white-space:nowrap;display:inline-flex;align-items:center;width:auto;flex:none" ' + (cr ? 'disabled ' : '') + 'onclick="aSucNueva()">' + (cr === '_nueva' ? '<span class="spn"></span>Creando…' : 'Agregar') + '</button></div>' +
     '<p class="xs mu">Se crea con reglas por defecto (tolerancia 10 min, geocerca 100 m y el turno general); después ajusta horario, ubicación y tolerancia.</p></div>';
 }
 function aSucNueva() {
   var n = $('snNom').value.trim(); if (!n) return alerta('Escribe el nombre.');
-  api('adm_suc_nueva', { nombre: n }).then(function (r) { if (!r.ok) return alerta(r.error); S.a.suc = r.id; aRec(r); alerta('Listo: ' + n + ' agregada.'); });
+  if (S.a.creando) return;
+  S.a.creando = '_nueva'; aPinta();
+  api('adm_suc_nueva', { nombre: n }).then(function (r) {
+    S.a.creando = null;
+    if (!r.ok) { aPinta(); return alerta(r.error); }
+    S.a.suc = r.id; aRec(r); aResAlta([]);
+  });
 }
 function aSucVivo(code) {
-  api('adm_suc_vivo', { code: code }, 90000).then(function (r) { if (!r.ok) return alerta(r.error); S.a.suc = code; aRec(r); alerta('Listo: ' + r.sync.altas.length + ' personas del DBF.'); });
+  if (S.a.creando) return;
+  S.a.creando = code; aPinta();
+  api('adm_suc_vivo', { code: code }, 90000).then(function (r) {
+    S.a.creando = null;
+    if (!r.ok) { aPinta(); return alerta(r.error); }
+    S.a.suc = code; aRec(r); window.scrollTo(0, 0); aResAlta((r.sync && r.sync.altas) || []);
+  });
+}
+/** Ventana de resultado al dar de alta una sucursal. */
+function aResAlta(altas) { S.a.res = altas; vibra('success'); abrirSheet(aPintaResAlta); }
+function aPintaResAlta() {
+  var s = sucSel(), l = S.a.res, cols = S.a.d.colaboradores.filter(function (c) { return c.sucursal === s.id; });
+  var porNom = {}; cols.forEach(function (c) { porNom[c.nombre] = c; });
+  var lista = (l.length ? l : cols).map(function (x) { var c = porNom[x.nombre] || x; return { nombre: x.nombre, puesto: x.puesto || c.puesto || '', nip: !!c.nip }; });
+  var p = pasosSuc(s).filter(function (x) { return !x.ok; });
+  $('hSheet').innerHTML = '<div style="font-size:21px;font-weight:800;color:var(--ok)">✓ ' + esc(s.nombre) + ' agregada</div>' +
+    '<div class="sm mu">Código de alta de la tienda: <b style="color:var(--tx);letter-spacing:.1em">' + esc(s.codigoAlta) + '</b></div>' +
+    '<h2 style="margin:16px 0 4px">' + (lista.length ? lista.length + (s.vivo ? ' colaboradoras del DBF' : ' colaboradoras') : 'Sin personal todavía') + '</h2>' +
+    (lista.length ? '<div class="lst" style="max-height:34vh;overflow:auto">' + lista.map(function (x) {
+      return '<div><span class="sp">' + esc(x.nombre) + '</span><span class="xs mu">' + esc(x.puesto) + '</span>' + (x.nip ? '' : ' <span class="tagA">sin NIP</span>') + '</div>';
+    }).join('') + '</div>' : '<p class="sm mu">' + (s.vivo ? 'El DBF de esta tienda no trae personal activo.' : 'Agrégalas a mano en Personal.') + '</p>') +
+    (p.length ? '<h2 style="margin:16px 0 4px">Para arrancar</h2>' + p.map(function (x, i) {
+      return '<div class="chk"><span class="ck">' + (i + 1) + '</span><span class="sp">' + esc(x.t) + (x.d ? ' <span class="xs mu">· ' + esc(x.d) + '</span>' : '') + '</span>' +
+        (x.go === 'ub' ? '' : '<button class="btn sec sm" onclick="aIrPaso(\'' + x.go + '\')">' + esc(x.b) + '</button>') + '</div>';
+    }).join('') + '<p class="xs mu" style="margin:6px 0 0">La ubicación se toma estando dentro de la tienda. Esta lista queda arriba en la pestaña Sucursal.</p>' : '') +
+    '<button class="btn" style="margin-top:14px" onclick="cerrarSheet()">Listo</button>';
 }
 function aGuardarSuc() {
   api('adm_suc', { id: S.a.suc, tolerancia: $('sTol').value, radio: $('sRad').value, margen: $('sMar').value, huella: $('sHue').value, arranque: $('sArr').value })
