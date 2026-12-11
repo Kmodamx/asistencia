@@ -1477,11 +1477,12 @@ function aPintaCeldaT() {
   var t = h.turnos.filter(function (x) { return x.id === k; })[0];
   var tit = k === 'descanso' ? 'Descanso' : t ? t.nombre + ' · ' + horasT(t) : k;
   $('hSheet').innerHTML = '<div class="row"><div class="sp"><b style="font-size:18px">' + esc(d.et) + '</b><div class="sm mu">' + esc(tit) + '</div></div><button class="btn sec sm" onclick="cerrarSheet()">Listo</button></div>' +
-    '<p class="xs mu" style="margin:8px 0">Toca a quien quieras poner aquí. Se quita de donde estaba ese día.</p><div class="lst">' +
+    '<p class="xs mu" style="margin:8px 0">Toca a quien quieras poner aquí. Se quita de donde estaba ese día. Si ya está aquí punteado, tócalo para dejarlo fijo.</p><div class="lst">' +
     h.cols.map(function (c, i) {
       var x = c.celdas[j], aqui = k === 'descanso' ? x.descanso && !x.permiso : !x.descanso && x.tipo !== 'otro' && x.turnoId === k;
-      return '<div class="pp" style="cursor:pointer"' + (aqui ? '' : ' onclick="aAsignar(' + i + ')"') + '><b class="sp">' + esc(c.nombre) + '</b>' +
-        (aqui ? '<span class="pill p-ok">✓ Aquí</span>' : '<span class="xs mu">' + esc(x.descanso ? x.nombre : x.horas || '') + '</span>') + '</div>';
+      var fijo = aqui && x.fuente !== 'general';
+      return '<div class="pp" style="cursor:pointer"' + (fijo ? '' : ' onclick="aAsignar(' + i + ')"') + '><b class="sp">' + esc(c.nombre) + '</b>' +
+        (fijo ? '<span class="pill p-ok">✓ Aquí</span>' : aqui ? '<span class="tagA">Punteado · toca para fijar</span>' : '<span class="xs mu">' + esc(x.descanso ? x.nombre : x.horas || '') + '</span>') + '</div>';
     }).join('') + '</div>';
 }
 function aAsignar(i) {
