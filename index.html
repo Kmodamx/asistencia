@@ -1028,6 +1028,11 @@ function aSucV() {
     '<div class="fld"><label>Cerca del kiosko (m)</label><input id="sMar" inputmode="numeric" value="' + esc(s.margen) + '"></div></div>' +
     '<div class="g2"><div class="fld"><label>Pedir huella o rostro</label><select id="sHue"><option value="no"' + (s.huella !== 'si' ? ' selected' : '') + '>No</option><option value="si"' + (s.huella === 'si' ? ' selected' : '') + '>Sí (si su celular lo tiene)</option></select></div>' +
     '<div class="fld"><label>Arranca en Telegram</label><input id="sArr" type="date" value="' + esc(s.arranque) + '"></div></div>' +
+    '<div class="fld"><label>Color de la imagen del horario</label><div class="row" style="gap:6px;flex-wrap:wrap">' + Object.keys(PALETAS).map(function (k) {
+      var P = PALETAS[k], on = (s.color || 'calido') === k;
+      return '<button type="button" class="btn sec sm" data-col="' + k + '" onclick="aColorSuc(\'' + k + '\')" style="width:auto;display:inline-flex;align-items:center;gap:6px;' + (on ? 'outline:2.5px solid var(--tx);' : '') + '">' +
+        [P.b[0], P.b[1], P.row].map(function (c) { return '<i style="width:14px;height:14px;border-radius:4px;background:' + c + ';display:inline-block"></i>'; }).join('') + esc(P.n) + '</button>';
+    }).join('') + '</div><input type="hidden" id="sCol" value="' + esc(s.color || 'calido') + '"></div>' +
     '<button class="btn" onclick="aGuardarSuc()">Guardar</button></div>' +
     '<div class="card"><h2>Código de alta</h2><div class="row"><b class="sp" style="font-size:26px;letter-spacing:.15em">' + esc(s.codigoAlta) + '</b><button class="btn sec sm" onclick="aCodSuc()">Cambiar</button></div></div>' +
     '<div class="card"><h2>Ubicación de la tienda</h2>' +
@@ -1119,7 +1124,7 @@ function aPintaResAlta() {
     '<button class="btn" style="margin-top:14px" onclick="cerrarSheet()">Listo</button>';
 }
 function aGuardarSuc() {
-  api('adm_suc', { id: S.a.suc, tolerancia: $('sTol').value, radio: $('sRad').value, margen: $('sMar').value, huella: $('sHue').value, arranque: $('sArr').value })
+  api('adm_suc', { id: S.a.suc, tolerancia: $('sTol').value, radio: $('sRad').value, margen: $('sMar').value, huella: $('sHue').value, arranque: $('sArr').value, color: $('sCol').value })
     .then(function (r) { aRec(r); if (r.ok) alerta('Guardado ✓'); });
 }
 function aCodSuc() { confirma('¿Nuevo código para ' + sucSel().nombre + '? El anterior deja de servir.').then(function (ok) { if (ok) api('adm_suc_codigo', { id: S.a.suc }).then(aRec); }); }
@@ -1569,19 +1574,32 @@ function rangoPoster(l) {
   return m1 === m2 ? +l.slice(8) + '–' + +f.slice(8) + ' ' + MESES_L[m1] : +l.slice(8) + ' ' + MESES_L[m1].slice(0, 3) + ' – ' + +f.slice(8) + ' ' + MESES_L[m2].slice(0, 3);
 }
 function sinCero(hm) { return String(hm).replace(/^0(\d)/, '$1'); }
-function dibujaPoster(h, suc, completo) {
+var PALETAS = {
+  calido: { n: 'Cálido', b: ['#7FA9A8', '#D9825E', '#F0BD6A', '#F3DAD3'], head: '#F6E3D3', row: '#F0BD6A' },
+  mar: { n: 'Mar', b: ['#2F6690', '#81C3D7', '#F2C14E', '#D6EAF4'], head: '#DCEBF5', row: '#A9D2EA' },
+  lavanda: { n: 'Lavanda', b: ['#8E7DBE', '#C6B7E2', '#F4A7B9', '#EFE8F8'], head: '#ECE6F6', row: '#D3C4F0' },
+  menta: { n: 'Menta', b: ['#3E8E7E', '#A8D5BA', '#F6C28B', '#E3F2EA'], head: '#E2F1E8', row: '#B5E2C8' }
+};
+function aColorSuc(k) {
+  $('sCol').value = k;
+  [].forEach.call(document.querySelectorAll('[data-col]'), function (b) { b.style.outline = b.getAttribute('data-col') === k ? '2.5px solid var(--tx)' : ''; });
+}
+function dibujaPoster(h, suc, completo, P) {
+  P = P || PALETAS[(sucSel() || {}).color] || PALETAS.calido;
   var rows = filasTurno(h).filter(function (r) { return r.k === 'descanso' || r.celdas.some(function (l) { return l.length; }); });
   var W = 1600, pad = 70, c0 = 210, cw = (W - 2 * pad - c0) / 7, top = 210, hh = 92, LH = 38;
   var nom = function (z) { var p = z.c.nombre.trim().split(/\s+/); return (completo ? p.slice(0, 2).join(' ') : p[0]).toUpperCase(); };
   var lineas = function (z, k) { return k === 'otro' ? [nom(z), sinCero(z.x.entrada) + '–' + sinCero(z.x.salida)] : [nom(z)]; };
-  var alto = rows.map(function (r) { var mx = 1; r.celdas.forEach(function (l) { var n = 0; l.forEach(function (z) { n += lineas(z, r.k).length; }); mx = Math.max(mx, n); }); return Math.max(104, 34 + mx * LH, 34 + r.et.length * LH); });
+  var come = function (r) { return r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe; };
+  var etiq = function (r) { var l = r.k === 'descanso' || r.k === 'otro' || r.k === 'permiso' ? [r.et[0].toUpperCase()] : r.et.map(function (t) { return t.split('–').map(sinCero).join('–'); }); return come(r) ? l.concat(['🍔']) : l; };
+  var alto = rows.map(function (r) { var mx = 1; r.celdas.forEach(function (l) { var n = 0; l.forEach(function (z) { n += lineas(z, r.k).length; }); mx = Math.max(mx, n); }); return Math.max(104, 34 + mx * LH, 34 + etiq(r).length * LH); });
   var H = top + hh + alto.reduce(function (a, b) { return a + b; }, 0) + 110;
   var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   var x = cv.getContext('2d');
   x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, W, H);
   var blob = function (cx, cy, r, col) { x.fillStyle = col; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); };
-  blob(-40, 120, 210, '#7FA9A8'); blob(150, -70, 150, '#D9825E'); blob(W + 30, 110, 230, '#D9825E'); blob(W - 230, -50, 120, '#F0BD6A');
-  blob(-60, H - 60, 200, '#7FA9A8'); blob(W + 40, H - 120, 260, '#F3DAD3'); blob(430, H + 40, 130, '#F0BD6A');
+  blob(-40, 120, 210, P.b[0]); blob(150, -70, 150, P.b[1]); blob(W + 30, 110, 230, P.b[1]); blob(W - 230, -50, 120, P.b[2]);
+  blob(-60, H - 60, 200, P.b[0]); blob(W + 40, H - 120, 260, P.b[3]); blob(430, H + 40, 130, P.b[2]);
   x.fillStyle = '#121212'; x.textBaseline = 'middle';
   var tit = 'HORARIO ' + String(suc).toUpperCase() + ' ' + rangoPoster(h.lunes), fs = 96;
   do { x.font = '900 ' + fs + 'px "Arial Black", "Helvetica Neue", Arial, sans-serif'; fs -= 4; } while (x.measureText(tit).width > W - 2 * pad && fs > 30);
@@ -1599,13 +1617,13 @@ function dibujaPoster(h, suc, completo) {
     });
     x.textAlign = 'left';
   };
-  celda(pad, top, c0, hh, '#F6E3D3'); texto(['HORA'], pad, top, c0, hh, '800 26px Arial, sans-serif');
-  dias.forEach(function (d, j) { celda(pad + c0 + j * cw, top, cw, hh, '#F6E3D3'); texto([d], pad + c0 + j * cw, top, cw, hh, '800 26px Arial, sans-serif'); });
+  celda(pad, top, c0, hh, P.head); texto(['HORA'], pad, top, c0, hh, '800 26px Arial, sans-serif');
+  dias.forEach(function (d, j) { celda(pad + c0 + j * cw, top, cw, hh, P.head); texto([d], pad + c0 + j * cw, top, cw, hh, '800 26px Arial, sans-serif'); });
   var y = top + hh;
   rows.forEach(function (r, i) {
-    var fondo = r.k === 'descanso' ? '#FFFFFF' : i % 2 === 0 ? '#F0BD6A' : '#FFFFFF';
-    celda(pad, y, c0, alto[i], '#F6E3D3');
-    texto(r.k === 'descanso' || r.k === 'otro' || r.k === 'permiso' ? [r.et[0].toUpperCase()] : r.et.map(function (t) { return t.split('–').map(sinCero).join('–'); }), pad, y, c0, alto[i], '800 30px Arial, sans-serif');
+    var fondo = r.k === 'descanso' ? '#FFFFFF' : i % 2 === 0 ? P.row : '#FFFFFF';
+    celda(pad, y, c0, alto[i], P.head);
+    texto(etiq(r), pad, y, c0, alto[i], '800 30px Arial, sans-serif');
     r.celdas.forEach(function (l, j) {
       celda(pad + c0 + j * cw, y, cw, alto[i], fondo);
       var ls = []; l.forEach(function (z) { ls = ls.concat(lineas(z, r.k)); });
@@ -1668,7 +1686,7 @@ function textoWA(h, completo) {
       var z = r.celdas[j]; if (!z.length) return;
       if (r.k === 'otro') z.forEach(function (q) { l.push(nom(q) + ': ' + cort(q.x.entrada + '–' + q.x.salida)); });
       else if (r.k === 'descanso' || r.k === 'permiso') l.push((r.k === 'descanso' ? '💤 Descansa' : 'Permiso') + ': ' + z.map(nom).join(', '));
-      else l.push(cort(r.et.join(' / ')) + ': ' + z.map(nom).join(', '));
+      else l.push(cort(r.et.join(' / ')) + (r.t && Number(r.t.comidaMin) > 0 && !r.t.corteDe ? ' 🍔' : '') + ': ' + z.map(nom).join(', '));
     });
     out.push('', '*' + etDia(d.fecha) + '*'); out = out.concat(l.length ? l : ['—']);
   });
