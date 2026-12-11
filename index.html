@@ -1271,7 +1271,16 @@ function precargarHorarios() {
   var sig = function (i) { if (i >= ids.length) return; if (S.a.hd[ids[i]]) return sig(i + 1); cargarHD(ids[i]).then(function () { sig(i + 1); }); };
   sig(0);
 }
+/** Si en Personal se agregó, quitó o renombró a alguien, los horarios guardados en el celular ya no sirven: se vuelven a pedir. */
+function hdVigente(suc) {
+  var hd = S.a.hd[suc]; if (!hd || !S.a.d) return;
+  var f = function (l) { return l.map(function (c) { return c.id + ':' + c.nombre; }).sort().join('|'); };
+  var ahora = f(S.a.d.colaboradores.filter(function (c) { return c.sucursal === suc; })), tiene = f(hd.cols || []);
+  S.a.hdRe = S.a.hdRe || {};
+  if (ahora !== tiene && (!S.a.hdRe[suc] || Date.now() - S.a.hdRe[suc] > 15000)) { S.a.hdRe[suc] = Date.now(); delete S.a.hd[suc]; }
+}
 function aHor() {
+  hdVigente(S.a.suc);
   if (!S.a.hd[S.a.suc]) { cargarHD(S.a.suc, true); return '<div class="card center mu">Cargando horarios…</div>'; }
   var h = recalcH();
   var lunesTxt = h.dias[0].et + ' – ' + h.dias[6].et;
