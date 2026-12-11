@@ -200,12 +200,15 @@ function iniciar() {
   try { TG.setHeaderColor('#F5F4F0'); TG.setBackgroundColor('#F5F4F0'); } catch (e) {}
   // 1) mostrar al instante lo último guardado en este celular
   var uid = (TG.initDataUnsafe && TG.initDataUnsafe.user && TG.initDataUnsafe.user.id) || 'x';
-  var KEY = 'ka_ini_' + uid, previo = null;
+  var KEY = 'ka_ini_' + VERSION + '_' + uid, previo = null;
+  try { for (var k = localStorage.length - 1; k >= 0; k--) { var kk = localStorage.key(k); if (/^ka_ini_/.test(kk) && kk !== KEY) localStorage.removeItem(kk); } } catch (e) {}
   try { previo = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (previo && (previo.rol === 'admin' || previo.rol === 'col')) {
-    S.desdeCache = true;
-    if (previo.rol === 'admin') admin(previo); else colab(previo);
-    actualizando(true);
+    try {
+      S.desdeCache = true;
+      if (previo.rol === 'admin') admin(previo); else colab(previo);
+      actualizando(true);
+    } catch (e) { S.desdeCache = false; previo = null; try { localStorage.removeItem(KEY); } catch (e2) {} }
   }
   document.addEventListener('pointerdown', function () { S.toque = true; }, true);
   // 2) traer lo fresco
@@ -216,6 +219,7 @@ function iniciar() {
       return fallo(r.error);
     }
     S.r = r;
+    if (r.v !== VERSION) setTimeout(function () { aviso('El servidor tiene otra versión (' + (r.v || 'anterior') + '). En Apps Script: Implementar → Administrar implementaciones → ✏️ → Nueva versión.'); }, 300);
     try { if (r.rol === 'admin' || r.rol === 'col') localStorage.setItem(KEY, JSON.stringify(r)); else localStorage.removeItem(KEY); } catch (e) {}
     var mismoRol = S.desdeCache && previo && previo.rol === r.rol;
     S.desdeCache = false;
@@ -796,9 +800,10 @@ function aRechazar(rid, deshacer) {
 
 /* ───── Reporte por rango ───── */
 function hoyLocal() { var d = new Date(Date.now() - 6 * 3600000); return d.toISOString().slice(0, 10); }
-function fechaMas(f, n) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f || ''))) f = hoyLocal(); var p = f.split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + n, 12)); return d.toISOString().slice(0, 10); }
+var VERSION = '2026-12-10c';
+function fechaMas(f, n) { n = Number(n) || 0; if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f || ''))) f = hoyLocal(); var p = f.split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + n, 12)); return d.toISOString().slice(0, 10); }
 function aReporte() {
-  var d = S.a.d, hoy = d.hoyF, dsem = (new Date(hoy + 'T12:00:00Z').getUTCDay() + 6) % 7;
+  var d = S.a.d, hoy = /^\d{4}-\d{2}-\d{2}$/.test(d.hoyF || '') ? d.hoyF : hoyLocal(), dsem = (new Date(hoy + 'T12:00:00Z').getUTCDay() + 6) % 7;
   var sucs = d.sucursales;
   return '<div class="card"><h2>Reporte (Excel)</h2>' +
     '<div class="fld"><label>Sucursal</label><select id="xSuc">' + (sucs.length > 1 ? '<option value="todas">Todas mis sucursales</option>' : '') + sucs.map(function (s) { return '<option value="' + s.id + '"' + (S.a.suc === s.id ? ' selected' : '') + '>' + esc(s.nombre) + '</option>'; }).join('') + '</select></div>' +
