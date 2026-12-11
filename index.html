@@ -731,7 +731,7 @@ function aTodas() {
 function aHoy() {
   var s = sucSel(), d = S.a.d;
   var cols = d.colaboradores.filter(function (c) { return c.sucursal === s.id; });
-  var kio = s.kiosko ? '<span class="pill ' + (s.kioskoEstado.ok ? 'p-ok' : 'p-bad') + '">' + esc(s.kioskoEstado.txt) + '</span>' : '<span class="pill p-mu">Sin kiosko vinculado</span>';
+  var kio = s.kiosko ? '<span class="pill ' + (s.kioskoEstado.cerrado ? 'p-mu' : s.kioskoEstado.ok ? 'p-ok' : 'p-bad') + '">' + esc(s.kioskoEstado.txt) + '</span>' : '<span class="pill p-mu">Sin kiosko vinculado</span>';
   var ahoraMin = toMin(d.hora);
   var filas = cols.map(function (c) {
     var est = estadoPill(c, s.tolerancia, ahoraMin);
